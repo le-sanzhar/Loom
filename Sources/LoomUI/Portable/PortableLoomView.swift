@@ -356,7 +356,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var usesAppKitAccessibility = false
     public var companions: [ObjectIdentifier: AnyObject] = [:]
     public let contentLayer = LoomContentLayer()
-    private struct Released { weak var element: Element? }
+    private struct Released {
+        weak var element: Element?
+        weak var view: LoomHostView?
+    }
     private var released: [ObjectIdentifier: Released] = [:]
     public var hostAccessibilityIsElement: (() -> Bool)?
     public var hostAccessibilityParent: ((() -> Any?) -> Any?)?
@@ -910,6 +913,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     func childDocumentControl(of element: Element) -> LoomChildDocumentControl? { slots?.control(of: element) as? LoomChildDocumentControl }
 
     public func nativeView(for element: Element) -> LoomHostView? { slots?.host(of: element)?.hostView }
+    func element(mounting view: LoomHostView) -> Element? {
+        slots?.element(of: view) ?? (view as? LoomLayerView)?.hosted.hostedMount?.element ?? released.values.first { $0.view === view }?.element
+    }
 
     public func hostsContent(of element: Element) -> Bool {
         nativeView(for: element) != nil || mountedLayers.contains { $0.element === element && $0.isCurrent }
@@ -919,7 +925,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public func releaseNative(for element: Element) -> LoomHostView? {
         guard let host = slots?.release(element) else { return nil }
         released = released.filter { $0.value.element != nil }
-        released[ObjectIdentifier(element)] = Released(element: element)
+        released[ObjectIdentifier(element)] = Released(element: element, view: host.hostView)
         mounted.removeAll { $0 === element }
         return host.hostView
     }
@@ -1123,8 +1129,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     private func routedHit(_ point: CGPoint) -> LoomHostView? {
-        let local = CGPoint(x: point.x - frame.minX, y: point.y - frame.minY)
-        return routeHit(at: local, overflowing: { nil }, native: { super.hitTest(point, accepting: acceptsNativeHit) })
+        routeHit(at: straightened(point), overflowing: { nil }, native: { super.hitTest(point, accepting: acceptsNativeHit) })
     }
 
     private func acceptsNativeHit(_ child: LoomHostView, _ hit: LoomHostView) -> Bool {

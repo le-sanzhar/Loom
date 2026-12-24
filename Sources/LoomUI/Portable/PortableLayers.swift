@@ -80,6 +80,8 @@ open class SimpleLayer: LoomHostLayer {
         }
     }
     public var didChangeContents: (() -> Void)?
+    private var fade: LoomContentsFade?
+    public var contentsFade: LoomContentsFade? { fade.flatMap { $0.progress < 1 ? $0 : nil } }
     open var contentsGravity = LoomLayerGravity.resize { didSet { if contentsGravity != oldValue { changed() } } }
     open var contentsScale: CGFloat = SimpleLayer.screenScale { didSet { if contentsScale != oldValue { changed() } } }
     public var contentsTint: LoomColor? { didSet { changed() } }
@@ -118,6 +120,7 @@ open class SimpleLayer: LoomHostLayer {
     var ring: (look: LoomBorderLook, image: LoomPixelImage)?
     private var enlarged: (source: LoomPixelImage, size: CGSize, scale: CGFloat, image: LoomPixelImage)?
     public var isOpaque = false
+    var isHeldFromCapture = false
     public var cornerCurve = CornerCurve.continuous
     public var compositingFilter: String?
     open var zPosition: CGFloat = 0 { didSet { if zPosition != oldValue { changed() } } }
@@ -137,7 +140,7 @@ open class SimpleLayer: LoomHostLayer {
         (position, anchorPoint, bounds, isHidden, opacity) = (layer.position, layer.anchorPoint, layer.bounds, layer.isHidden, layer.opacity)
         (cornerRadius, masksToBounds, backgroundColor, contents) = (layer.cornerRadius, layer.masksToBounds, layer.backgroundColor, layer.contents)
         (contentsGravity, contentsScale, contentsTint) = (layer.contentsGravity, layer.contentsScale, layer.contentsTint)
-        (zPosition, affineTransform) = (layer.zPosition, layer.affineTransform)
+        (zPosition, affineTransform, isHeldFromCapture) = (layer.zPosition, layer.affineTransform, layer.isHeldFromCapture)
         (borderWidth, borderColor, magnificationFilter) = (layer.borderWidth, layer.borderColor, layer.magnificationFilter)
         (isGeometryFlipped, autoresizingMask) = (layer.isGeometryFlipped, layer.autoresizingMask)
         minificationFilter = layer.minificationFilter
@@ -310,8 +313,16 @@ open class SimpleLayer: LoomHostLayer {
 
     public func stopLoomMotion() { removeKeyframes() }
 
+    public func animateContents() {
+        guard isInHierarchy, picture != nil else { return }
+        let next = LoomContentsFade()
+        fade = next
+        LoomHostMotion.play(next)
+    }
+
     public func removeAnimation(forKey key: String) {
         runs?.remove(key)
+        if key == "contents" { fade = nil }
         let still: [(LoomAnimationProperty, Double)] = key == "position" && slides > 0 ? [(.positionX, 0), (.positionY, 0)] : key == "opacity" && fades > 0 ? [(.opacity, Double(opacity))] : []
         guard !still.isEmpty else { return }
         LoomHostMotion.timeline.commit(at: LoomHostMotion.now()) { transaction in
@@ -370,6 +381,7 @@ open class SimpleLayer: LoomHostLayer {
         var keys = runs?.keys ?? []
         if slides > 0 { keys.append("position") }
         if fades > 0 { keys.append("opacity") }
+        if contentsFade != nil { keys.append("contents") }
         return keys.isEmpty ? nil : keys
     }
 
