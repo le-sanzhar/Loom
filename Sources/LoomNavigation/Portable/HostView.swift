@@ -63,6 +63,7 @@ open class LoomHostView: NSObject, LoomFocusHost {
     public var userInteractionEnabled = true
     public var masksToBounds = true { didSet { LoomHostMotion.requestFrame() } }
     public var cornerRadius: CGFloat = 0 { didSet { LoomHostMotion.requestFrame() } }
+    public var viewport: CGRect? { didSet { if viewport != oldValue { LoomHostMotion.requestFrame() } } }
     open var backgroundColor: LoomColor = .clear { didSet { LoomHostMotion.requestFrame() } }
     private let motion = LoomHostMotion.timeline.makeLayer()
     private var slide = 0
@@ -258,7 +259,7 @@ open class LoomHostView: NSObject, LoomFocusHost {
     }
 
     package final func hitTest(_ point: CGPoint, accepting: (LoomHostView, LoomHostView) -> Bool) -> LoomHostView? {
-        guard !isHidden, alphaValue > 0, userInteractionEnabled else { return nil }
+        guard !isHidden, alphaValue > 0, userInteractionEnabled, viewport?.contains(point) != false else { return nil }
         let local = straightened(point)
         let inside = bounds.contains(local)
         guard inside || !masksToBounds else { return nil }
@@ -306,6 +307,7 @@ open class LoomHostView: NSObject, LoomFocusHost {
         let appears = !isHidden && superview.isHiddenOrHasHiddenAncestor
         superview.subviews.removeAll { $0 === self }
         self.superview = nil
+        viewport = nil
         move(to: nil)
         if appears { report(false) }
         stopSliding()

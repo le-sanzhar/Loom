@@ -71,6 +71,7 @@ extension Screen: LoomViewSurface {
         try self.init(document: request.document, title: request.document.title, size: .zero, state: request.state, rightToLeft: LoomNavigationStage.rightToLeft,
                       palette: Palette(request.context.theme), libraries: request.context.libraries, trust: request.trust, fallback: request.environment)
         maximumElements = request.context.maximumElements
+        painter.nativeControls = request.context.nativeControls
         startsSourcesOnOpen = false
         paintsBackground = false
         keepsTheme = true
@@ -598,6 +599,7 @@ final class DesktopStage: LoomWindowSystem {
             }
         }
         LoomTypesetEditor.copiesText = { Screen.copy($0) }
+        _ = TextQueries.install
         if LoomPictureBackends.current == nil { LoomPictureBackends.current = PicturePixels() }
         if let palette = try? Palette(file: nil, name: "Day") { LoomTextShapers.current = LabelShaper(palette) }
         LoomHostMotion.now = { LoomHostClock.now + Desktop.ahead }
@@ -854,6 +856,8 @@ final class DesktopStage: LoomWindowSystem {
     }
 
     private func collectTurned(_ view: LoomHostView, at origin: CGPoint, scale: CGSize, clip: CGRect, radius: CGFloat, opacity: Double, into placed: inout [Placed]) {
+        let clip = view.viewport.map { clip.intersection(Self.scaled($0, scale).offsetBy(dx: origin.x, dy: origin.y)) } ?? clip
+        guard !clip.isNull else { return }
         guard let turn = view.centerTurn else { return collect(view, at: origin, scale: scale, clip: clip, radius: radius, opacity: opacity, into: &placed) }
         let frame = Self.scaled(view.shownFrame, scale).offsetBy(dx: origin.x, dy: origin.y), center = CGPoint(x: frame.midX, y: frame.midY), first = placed.count
         collect(view, at: origin, scale: scale, clip: turn.undo(clip, around: center), radius: radius, opacity: opacity, into: &placed)

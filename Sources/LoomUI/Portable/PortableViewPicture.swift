@@ -61,8 +61,9 @@ private struct LoomViewPicture {
         if let layer = (view as? LoomLayerView)?.hosted { draw(layer, at: origin, clip: inner, opacity: opacity) }
         for child in view.paintedSubviews where !child.isHidden && !child.isHeldFromCapture {
             let place = child.shownFrame.offsetBy(dx: origin.x, dy: origin.y), center = CGPoint(x: place.midX, y: place.midY), straight = drawing.transform
+            let shown = child.viewport.map { inner.intersection($0.offsetBy(dx: origin.x, dy: origin.y)) } ?? inner
             if let turn = child.centerTurn { drawing.transform = turn.transform(around: center).concatenating(straight) }
-            draw(child, at: place.origin, clip: child.centerTurn?.undo(inner, around: center) ?? inner, opacity: opacity * child.shownOpacity)
+            draw(child, at: place.origin, clip: child.centerTurn?.undo(shown, around: center) ?? shown, opacity: opacity * child.shownOpacity)
             drawing.transform = straight
         }
         for layer in view.paintedOverlays { draw(layer, at: origin, clip: inner, opacity: opacity) }

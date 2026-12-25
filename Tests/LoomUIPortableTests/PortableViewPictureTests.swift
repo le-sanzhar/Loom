@@ -647,6 +647,44 @@ final class PortableViewPictureTests: XCTestCase {
         }
     }
 
+    func testAHostedViewOfAListIsCutToTheListInThePicture() throws {
+        for turn in [CGFloat(0), 180] {
+            let page = whitePage(), slot = LoomHostView(frame: .zero)
+            slot.backgroundColor = LoomColor(red: 0, green: 200 / 255, blue: 0, alpha: 1)
+            let view = try document("VStack(alignment: .leading, spacing: 0) { ScrollView { Media(\"video\").frame(width: 60, height: 60) }.frame(width: 60, height: 20) Rect().frame(width: 60, height: 40) }", page.bounds, media: { _, _ in LoomViewSlot(slot) })
+            view.updateNow()
+            (view.surface as? Surface)?.hidden = true
+            page.addSubview(view)
+            slot.frameCenterRotation = turn
+            XCTAssertEqual(slot.viewport, CGRect(x: 0, y: 0, width: 60, height: 20))
+            XCTAssertEqual([try shown(page, 30, 10), try shown(page, 30, 30), try shown(page, 30, 50)], [green, white, white])
+            page.removeFromSuperview()
+        }
+    }
+
+    func testATurnedViewOfAListIsHitAndSeenOnlyInsideTheList() {
+        let page = whitePage(), view = LoomHostView(frame: CGRect(x: 10, y: 20, width: 40, height: 20))
+        page.addSubview(view)
+        view.frameCenterRotation = 90
+        view.viewport = CGRect(x: 0, y: 0, width: 60, height: 25)
+        func hits(_ y: CGFloat) -> Bool { window.root.hitTest(CGPoint(x: 25, y: y)) === view }
+        XCTAssertEqual([hits(5), hits(12), hits(24), hits(26), hits(45)], [false, true, true, false, false])
+        XCTAssertEqual(view.visibleRect, CGRect(x: 0, y: 0, width: 15, height: 20))
+    }
+
+    func testAHostedViewIsAsFaintInThePictureAsTheElementsAroundIt() throws {
+        for (follows, color) in [(true, [128, 128, 128, 255]), (false, black)] as [(Bool, [UInt8])] {
+            let page = whitePage(), hosted = LoomHostView(frame: .zero)
+            hosted.backgroundColor = .black
+            let view = try document("ZStack { Media(\"video\").frame(width: 60, height: 60) }.opacity(0.5)", page.bounds, media: { _, _ in LoomHostedControl(hosted, opacity: follows) })
+            view.updateNow()
+            (view.surface as? Surface)?.hidden = true
+            page.addSubview(view)
+            for (part, expected) in zip(try shown(page, 30, 30), color) { XCTAssertEqual(Int(part), Int(expected), accuracy: 1) }
+            page.removeFromSuperview()
+        }
+    }
+
     func testALayerThatIsConcealedForAFlightIsNotInThePicture() throws {
         let page = whitePage(), layer = filled(CGRect(x: 0, y: 0, width: 20, height: 20))
         page.addSubview(LoomLayerView(layer))

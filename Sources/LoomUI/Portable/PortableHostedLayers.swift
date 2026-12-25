@@ -7,6 +7,7 @@ final class LoomMountedLayer {
     let element: Element
     private var source: String
     var size: CGSize?
+    var place = CGRect.zero
     let hosted: LoomHostedLayer
     let motion: LoomHostedMotionLayer?
     let view: LoomLayerView
@@ -69,6 +70,7 @@ final class LoomMountedLayer {
         guard isCurrent else { return }
         stop()
         guard ownsLayer else { return }
+        (view.superview as? LoomView)?.resetOpacity(of: view)
         view.removeFromSuperview()
         view.syncHost()
         if ownsLayer { view.hosted.hostedMount = nil }
@@ -89,7 +91,6 @@ extension LoomView {
             replaceLayers(after: kept, with: elements.dropFirst(kept), factory: factory)
         }
         for mounted in mountedLayers where mounted.isCurrent { place(mounted) }
-        syncHostedPlayback()
     }
 
     private func replaceLayers(after kept: Int, with elements: ArraySlice<Element>, factory: LoomHostedLayerFactory) {
@@ -182,11 +183,27 @@ extension LoomView {
         return LoomHostedPlayback.shows(element, in: viewport) { $0 === element ? mounted.view.frame : rect(of: $0) }
     }
 
+    func moveHostedLayers() {
+        for mounted in mountedLayers where mounted.isCurrent {
+            let frame = rect(of: mounted.element)
+            guard mounted.size == frame.size else {
+                place(mounted)
+                continue
+            }
+            move(mounted, to: frame)
+        }
+    }
+
+    private func move(_ mounted: LoomMountedLayer, to frame: CGRect) {
+        mounted.place = frame
+        if mounted.view.frame != frame { mounted.view.frame = frame }
+        mounted.view.viewport = viewport(of: mounted.element, inStrips: true)
+    }
+
     private func place(_ mounted: LoomMountedLayer) {
         let element = mounted.element, frame = rect(of: element), layer = mounted.view.hosted
-        if mounted.view.frame != frame { mounted.view.frame = frame }
-        let opacity = CGFloat(element.style.opacity)
-        if mounted.view.alphaValue != opacity || mounted.view.isFading { mounted.view.alphaValue = opacity }
+        move(mounted, to: frame)
+        followOpacity(mounted.view, of: element)
         let motion = mounted.motion
         if motion == nil { layer.frame = CGRect(origin: .zero, size: frame.size) }
         if let motion, mounted.size != frame.size { motion.resize(to: frame.size, curve: nil) }
