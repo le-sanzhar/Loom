@@ -26,13 +26,17 @@ public struct InteractionContentAnchor {
 
         public func snapshotView() -> LoomPlatformView? {
             let area = region ?? view.bounds, snapshot = LoomHostView(frame: CGRect(origin: .zero, size: area.size))
-            snapshot.layer?.contents = view.picture(in: area)
+            snapshot.layer?.contents = picture(in: area)
             return snapshot
         }
 
         public func transitionImage() -> LoomImage? {
             let area = region ?? view.bounds
-            return view.picture(in: area).map { LoomImage($0, size: area.size) }
+            return picture(in: area).map { LoomImage($0, size: area.size) }
+        }
+
+        private func picture(in area: CGRect) -> LoomPixelImage? {
+            region == nil && (view as? LoomInteractionView)?.capturesSnapshot == false ? nil : view.picture(in: area)
         }
     }
 

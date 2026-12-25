@@ -116,6 +116,15 @@ final class PortableViewPictureTests: XCTestCase {
         XCTAssertTrue(surface.hidden)
     }
 
+    func testAnInteractionViewMadeWithoutASnapshotGivesNoneUnlessARegionIsAsked() throws {
+        let view = try document("Rect().frame(width: 30, height: 20).id(\"photo\")", CGRect(x: 0, y: 0, width: 100, height: 80))
+        let proxy = try XCTUnwrap(view.interactionView(id: "photo", capturesSnapshot: false))
+        XCTAssertNil(InteractionContentAnchor(view: proxy).resolve()?.transitionImage())
+        XCTAssertNotNil(InteractionContentAnchor { .init(view: proxy, rect: proxy.bounds) }.resolve()?.transitionImage())
+        _ = view.interactionView(id: "photo")
+        XCTAssertNotNil(InteractionContentAnchor(view: proxy).resolve()?.transitionImage())
+    }
+
     func testTheSnapshotOfAViewHasItsPicture() throws {
         let view = LoomHostView(frame: CGRect(x: 5, y: 5, width: 20, height: 10))
         window.root.addSubview(view)
