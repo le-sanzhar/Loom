@@ -1075,6 +1075,26 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertTrue(shown("leaving").isEmpty)
     }
 
+    func testAPictureThatArrivesDuringAFadeStartsItAgain() throws {
+        let page = LoomHostView(frame: CGRect(x: 0, y: 0, width: 40, height: 40)), images = [picture(200), picture(100), picture(50)]
+        func arrival() throws -> Double { try XCTUnwrap(shown("leaving").first?["arrival"]?.asDouble) }
+        page.layer?.contents = images[0]
+        try show(page)
+        page.layer?.contents = images[1]
+        page.layer?.animateContents()
+        draw(after: 0.15)
+        XCTAssertEqual(try arrival(), 0.75, accuracy: 0.1)
+        page.layer?.contents = images[2]
+        page.layer?.animateContents()
+        draw(after: 0.05)
+        XCTAssertEqual(try arrival(), 0.25, accuracy: 0.1)
+        draw(after: 0.1)
+        XCTAssertEqual(try arrival(), 0.75, accuracy: 0.1)
+        draw(after: 0.1)
+        XCTAssertTrue(shown("leaving").isEmpty)
+        XCTAssertEqual(shown("picture").first?["arrival"], .double(1))
+    }
+
     func testATurnedViewIsDrawnTurnedWithEverythingInIt() throws {
         let page = LoomHostView(frame: CGRect(x: 0, y: 0, width: 100, height: 45)), video = LoomHostView(frame: CGRect(x: 10, y: 20, width: 40, height: 20)), corner = LoomHostView(frame: CGRect(x: 0, y: 0, width: 10, height: 4))
         (video.backgroundColor, corner.backgroundColor) = (.black, .white)
@@ -1144,6 +1164,21 @@ final class DesktopStageTests: XCTestCase {
         XCTAssertEqual(try colors([(50, 23)], [turned(90), fade(0.3)]), [[0, 255, 0]])
         let changed = try XCTUnwrap(colors([(50, 23)], [turned(90), fade(0.1), { $0.layer?.contents = self.halves(green, green) }]).first)
         XCTAssertEqual(changed[0], 128, accuracy: 40)
+    }
+
+    func testAFadeThatStartsAgainLeavesFromTheNewestPicture() throws {
+        func fade(to color: [UInt8], _ seconds: Double) -> (LoomHostView) -> Void {
+            {
+                $0.layer?.contents = self.halves(color, color)
+                $0.layer?.animateContents()
+                self.draw()
+                Desktop.ahead += seconds
+            }
+        }
+        let color = try XCTUnwrap(colors([(50, 50)], [{ $0.layer?.contents = self.halves([0, 0, 255, 255], [0, 0, 255, 255]) }, fade(to: [0, 255, 0, 255], 0.15), fade(to: [255, 0, 0, 255], 0.1)]).first)
+        XCTAssertEqual(color[0], 0)
+        XCTAssertEqual(color[1], 128, accuracy: 40)
+        XCTAssertEqual(color[2], 128, accuracy: 40)
     }
 
     func testThePictureBeforeKeepsItsTintWhileItLeaves() throws {

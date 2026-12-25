@@ -138,11 +138,10 @@ final class PortableViewPictureTests: XCTestCase {
         XCTAssertNil(view.contentsFade)
         window.root.addSubview(view)
         layer.animateContents()
-        let fade = try XCTUnwrap(view.contentsFade)
-        XCTAssertEqual(fade.progress, 0)
+        XCTAssertEqual(view.contentsFade?.progress, 0)
         time += 0.05
         LoomHostMotion.advance(to: time)
-        XCTAssertEqual(fade.progress, 0.25, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(view.contentsFade).progress, 0.25, accuracy: 0.001)
         XCTAssertTrue(LoomHostMotion.isRunning)
         time += 0.2
         LoomHostMotion.advance(to: time)
@@ -151,6 +150,65 @@ final class PortableViewPictureTests: XCTestCase {
         XCTAssertNotNil(view.contentsFade)
         layer.removeAnimation(forKey: "contents")
         XCTAssertNil(view.contentsFade)
+    }
+
+    func testAFadeStartsAgainWithTheNextPicture() throws {
+        let now = LoomHostMotion.now
+        defer { LoomHostMotion.now = now }
+        var time = 100.0
+        LoomHostMotion.now = { time }
+        let layer = try XCTUnwrap(whitePage().layer)
+        func progress(after seconds: Double) -> Double? {
+            time += seconds
+            LoomHostMotion.advance(to: time)
+            return layer.contentsFade.map { ($0.progress * 1000).rounded() / 1000 }
+        }
+        layer.contents = Self.image(1, 1) { _, _ in [0, 200, 0, 255] }
+        layer.animateContents()
+        XCTAssertEqual([progress(after: 0), progress(after: 0.1), progress(after: 0.05)], [0, 0.5, 0.75])
+        layer.contents = Self.image(1, 1) { _, _ in [0, 0, 200, 255] }
+        layer.animateContents()
+        XCTAssertEqual(layer.animationKeys(), ["contents"])
+        XCTAssertEqual([progress(after: 0), progress(after: 0.1), progress(after: 0.05), progress(after: 0.06)], [0, 0.5, 0.75, nil])
+        XCTAssertNil(layer.animationKeys())
+        XCTAssertFalse(LoomHostMotion.isRunning)
+    }
+
+    func testAFadeEndsWhenItsViewLeavesTheWindow() throws {
+        let now = LoomHostMotion.now
+        defer { LoomHostMotion.now = now }
+        var time = 100.0
+        LoomHostMotion.now = { time }
+        let page = whitePage(), view = LoomHostView(frame: CGRect(x: 0, y: 0, width: 20, height: 10))
+        page.addSubview(view)
+        view.layer?.contents = Self.image(1, 1) { _, _ in [0, 200, 0, 255] }
+        view.layer?.animateContents()
+        XCTAssertNotNil(view.contentsFade)
+        view.removeFromSuperview()
+        time += 0.05
+        LoomHostMotion.advance(to: time)
+        page.addSubview(view)
+        XCTAssertNil(view.contentsFade)
+    }
+
+    func testAFadeDoesNotPaintAMaskedLayerAgain() throws {
+        let now = LoomHostMotion.now
+        defer { LoomHostMotion.now = now }
+        var time = 100.0
+        LoomHostMotion.now = { time }
+        let layer = try XCTUnwrap(whitePage().layer), mask = SimpleLayer(frame: CGRect(x: 0, y: 0, width: 30, height: 60)), whole = CGRect(x: 0, y: 0, width: 100, height: 100)
+        layer.contents = Self.image(1, 1) { _, _ in [0, 200, 0, 255] }
+        mask.backgroundColor = .white
+        layer.mask = mask
+        XCTAssertNotNil(layer.flattened(scale: 1, visible: whole))
+        XCTAssertNotNil(layer.flat)
+        layer.animateContents()
+        for part in [0.25, 0.5, 0.75] {
+            time += 0.05
+            LoomHostMotion.advance(to: time)
+            XCTAssertEqual(try XCTUnwrap(layer.contentsFade).progress, part, accuracy: 0.001)
+            XCTAssertNotNil(layer.flat)
+        }
     }
 
     func testATurnedViewIsHitWhereItIsShown() {

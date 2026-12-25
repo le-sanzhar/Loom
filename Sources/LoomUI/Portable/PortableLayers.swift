@@ -80,8 +80,7 @@ open class SimpleLayer: LoomHostLayer {
         }
     }
     public var didChangeContents: (() -> Void)?
-    private var fade: LoomContentsFade?
-    public var contentsFade: LoomContentsFade? { fade.flatMap { $0.progress < 1 ? $0 : nil } }
+    public var contentsFade: LoomContentsFade? { runs?.pose.arrival }
     open var contentsGravity = LoomLayerGravity.resize { didSet { if contentsGravity != oldValue { changed() } } }
     open var contentsScale: CGFloat = SimpleLayer.screenScale { didSet { if contentsScale != oldValue { changed() } } }
     public var contentsTint: LoomColor? { didSet { changed() } }
@@ -315,14 +314,13 @@ open class SimpleLayer: LoomHostLayer {
 
     public func animateContents() {
         guard isInHierarchy, picture != nil else { return }
-        let next = LoomContentsFade()
-        fade = next
-        LoomHostMotion.play(next)
+        var run = LoomLayerRun(key: "contents", target: .arrival, values: [.number(0), .number(1)], begin: LoomHostMotion.now(), duration: LoomHostedFade.contentsDuration)
+        run.sample = { (0, 1, $0) }
+        LoomLayerRuns.of(self).add(run)
     }
 
     public func removeAnimation(forKey key: String) {
         runs?.remove(key)
-        if key == "contents" { fade = nil }
         let still: [(LoomAnimationProperty, Double)] = key == "position" && slides > 0 ? [(.positionX, 0), (.positionY, 0)] : key == "opacity" && fades > 0 ? [(.opacity, Double(opacity))] : []
         guard !still.isEmpty else { return }
         LoomHostMotion.timeline.commit(at: LoomHostMotion.now()) { transaction in
@@ -381,7 +379,6 @@ open class SimpleLayer: LoomHostLayer {
         var keys = runs?.keys ?? []
         if slides > 0 { keys.append("position") }
         if fades > 0 { keys.append("opacity") }
-        if contentsFade != nil { keys.append("contents") }
         return keys.isEmpty ? nil : keys
     }
 

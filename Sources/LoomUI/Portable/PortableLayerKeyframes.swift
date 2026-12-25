@@ -104,7 +104,6 @@ extension SimpleLayer: LoomKeyframeTarget {
         runs?.removeAll()
         removeAnimation(forKey: "position")
         removeAnimation(forKey: "opacity")
-        removeAnimation(forKey: "contents")
     }
 
     public func removeKeyframes() {

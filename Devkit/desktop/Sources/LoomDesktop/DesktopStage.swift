@@ -480,7 +480,7 @@ final class DesktopStage: LoomWindowSystem {
         let id = loom_image_create()
         private(set) weak var shown: LoomPixelImage?
         private(set) var leaving: Picture?
-        private weak var fade: LoomContentsFade?
+        private var start: Double?
 
         func show(_ image: LoomPixelImage) {
             guard shown !== image else { return }
@@ -489,11 +489,11 @@ final class DesktopStage: LoomWindowSystem {
         }
 
         func next(_ image: LoomPixelImage, _ fade: LoomContentsFade?) -> Picture {
-            if fade == nil || fade !== self.fade { leaving = nil }
-            guard let fade, fade !== self.fade else { return self }
+            if fade == nil || fade?.start != start { leaving = nil }
+            guard let fade, fade.start != start else { return self }
             let picture = shown === image ? self : Picture()
             if picture !== self { picture.leaving = self }
-            picture.fade = fade
+            picture.start = fade.start
             return picture
         }
 
