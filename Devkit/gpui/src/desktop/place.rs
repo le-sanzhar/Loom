@@ -33,6 +33,7 @@ struct Start {
     minimum: Option<Size<Pixels>>,
     buttons: Option<Point<Pixels>>,
     floats: bool,
+    bare: bool,
 }
 
 #[derive(Default)]
@@ -128,9 +129,12 @@ fn is_wayland(_: &Window) -> bool {
 }
 
 pub fn floating(id: u32, cx: &mut App) -> Option<(Bounds<Pixels>, WindowKind)> {
-    let start = STARTS.with_borrow_mut(|starts| if starts.get(&id)?.floats { starts.remove(&id) } else { None })?;
+    let start = STARTS.with_borrow_mut(|starts| if starts.get(&id).is_some_and(|start| start.floats || start.bare) { starts.remove(&id) } else { None })?;
     let place = start.place.unwrap_or_default();
     let frame = LoomWindowPlace { width: place.width.max(1.), height: place.height.max(1.), ..place }.frame()?;
+    if start.bare {
+        return Some((frame, WindowKind::Normal));
+    }
     let parent = panes::front(cx, |window| (window.window_handle(), window.bounds().origin, is_wayland(window)));
     Some(match parent {
         Some((parent, origin, true)) => (frame, anchored(frame, parent, origin)),
@@ -207,6 +211,13 @@ pub fn loom_host_place_window(id: u32, place: LoomWindowPlace) {
 pub fn loom_host_float_window(id: u32) {
     if !panes::is_open(id) {
         STARTS.with_borrow_mut(|starts| starts.entry(id).or_default().floats = true);
+    }
+}
+
+#[ffi_export]
+pub fn loom_host_bare_window(id: u32) {
+    if !panes::is_open(id) {
+        STARTS.with_borrow_mut(|starts| starts.entry(id).or_default().bare = true);
     }
 }
 
@@ -326,6 +337,16 @@ mod tests {
                 loom_host_float_window(id);
                 assert_eq!(floating(id, cx), Some((bounds(30., 20., 1., 1.), WindowKind::PopUp)));
             }
+        });
+    }
+
+    #[test]
+    fn a_bare_window_keeps_its_frame_and_stays_an_ordinary_window() {
+        TestAppContext::single().update(|cx| {
+            loom_host_place_window(94, LoomWindowPlace { state: 0, x: 40., y: 20., width: 160., height: 90. });
+            loom_host_bare_window(94);
+            assert_eq!(floating(94, cx), Some((bounds(40., 20., 160., 90.), WindowKind::Normal)));
+            assert!(floating(94, cx).is_none());
         });
     }
 

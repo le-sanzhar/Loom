@@ -4,7 +4,7 @@ use super::webkit;
 use gpui::{
     App, AppContext, Bounds, ClipboardItem, Context, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Render, ScrollDelta, ScrollEvent, Styled, Subscription, TaskExt, Window, WindowBackgroundAppearance, WindowBounds,
+    ParentElement, Render, ScrollDelta, ScrollEvent, Styled, Subscription, TaskExt, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
     WindowKind, WindowOptions, Pixels, canvas, div, px, size,
 };
 use futures::{StreamExt, channel::mpsc::UnboundedSender};
@@ -48,6 +48,7 @@ struct Pending {
     full_screen: Option<Option<bool>>,
     moves: Option<u32>,
     takes_mouse: Option<bool>,
+    on_top: Option<bool>,
 }
 
 #[derive(Default)]
@@ -413,6 +414,9 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     }
     if let Some(takes) = pending.takes_mouse {
         window.set_input_region(if takes { None } else { Some(&[]) });
+    }
+    if let Some(on_top) = pending.on_top {
+        super::on_top::keep(window, on_top);
     }
     if pending.activate {
         #[cfg(target_os = "linux")]
@@ -926,6 +930,12 @@ pub fn loom_host_takes_mouse(takes: bool) {
 }
 
 #[ffi_export]
+pub fn loom_host_stay_on_top(on_top: bool) {
+    PENDING.with_borrow_mut(|p| p.on_top = Some(on_top));
+    loom_host_signal();
+}
+
+#[ffi_export]
 pub fn loom_host_signal() {
     let Ok(mut signals) = SIGNALS.lock() else { return };
     if !std::mem::replace(&mut signals.waiting, true) {
@@ -974,12 +984,14 @@ pub(super) fn open_asked(cx: &mut App) {
 }
 
 fn floating_options(frame: Bounds<Pixels>, kind: WindowKind) -> WindowOptions {
+    let is_resizable = kind == WindowKind::Normal;
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(frame)),
         titlebar: None,
         focus: false,
         kind,
-        is_resizable: false,
+        is_resizable,
+        window_decorations: is_resizable.then_some(WindowDecorations::Client),
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     }

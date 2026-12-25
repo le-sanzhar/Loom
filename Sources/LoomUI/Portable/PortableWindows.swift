@@ -10,10 +10,14 @@ public protocol LoomWindowPresenter: AnyObject {
     func place(_ window: LoomPresentedWindow, _ frame: CGRect)
     func setFullScreen(_ window: LoomPresentedWindow, _ full: Bool)
     func setTitle(_ window: LoomPresentedWindow, _ title: String)
+    func setOnTop(_ window: LoomPresentedWindow, _ onTop: Bool)
+    func drag(_ window: LoomPresentedWindow)
 }
 
 public extension LoomWindowPresenter {
     func activate(_ window: LoomPresentedWindow) {}
+    func setOnTop(_ window: LoomPresentedWindow, _ onTop: Bool) {}
+    func drag(_ window: LoomPresentedWindow) {}
 }
 
 open class LoomPresentedWindow: LoomViewWindow {
@@ -28,6 +32,13 @@ open class LoomPresentedWindow: LoomViewWindow {
     public var _canBecomeKey = true
     public private(set) var isShownFullScreen = false
     @_spi(LoomDesktop) public private(set) var isBecomingKey = false
+    public var limits = LoomWindowLimits()
+    public var isBorderless = false
+    public var staysOnTop = false { didSet { if staysOnTop != oldValue { Self.presenter?.setOnTop(self, staysOnTop) } } }
+    public var onFrameChange: (() -> Void)?
+    public var onResizeEnd: (() -> Void)?
+    private lazy var settledFrame = frame
+    private var isSettling = false
 
     open func shownChanged(_ shown: Bool) {}
     open func fullScreenChanged(_ full: Bool) {}
@@ -80,8 +91,27 @@ open class LoomPresentedWindow: LoomViewWindow {
     }
 
     public func setFrame(_ frame: CGRect, display: Bool, animate: Bool = false) {
+        let changed = frame != self.frame
         self.frame = frame
+        (settledFrame, isSettling) = (frame, false)
         Self.presenter?.place(self, frame)
+        if changed { onFrameChange?() }
+    }
+
+    public func drag() { Self.presenter?.drag(self) }
+
+    @_spi(LoomDesktop) public func movedBySystem() {
+        settledFrame = frame
+        onFrameChange?()
+    }
+
+    @_spi(LoomDesktop) public func resizedBySystem() { onFrameChange?() }
+
+    @_spi(LoomDesktop) public func resizeEnded() {
+        let next = isShownFullScreen || isSettling ? frame : limits.settled(frame, from: settledFrame), settles = isSettling
+        (settledFrame, isSettling) = (next, next.size != frame.size)
+        if isSettling { Self.presenter?.place(self, next) }
+        if !settles { onResizeEnd?() }
     }
 
     open override func setFrameOrigin(_ origin: CGPoint) { setFrame(CGRect(origin: origin, size: frame.size), display: true) }

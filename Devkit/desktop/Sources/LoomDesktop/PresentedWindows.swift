@@ -49,7 +49,7 @@ final class PresentedWindows: LoomWindowPresenter {
         do {
             let host = try Desktop.makeWindow { _ in
                 let stage = try DesktopStage(window, title: window.title)
-                stage.screen.paintsBackground = !floats
+                stage.screen.paintsBackground = !floats && !window.isBorderless
                 stage.show()
             }
             shown[ObjectIdentifier(window)] = Shown(host: host, floats: floats, owner: floats ? keyOwner : nil)
@@ -59,8 +59,14 @@ final class PresentedWindows: LoomWindowPresenter {
                 window.closedBySystem()
                 settle()
             }
+            var size = size
+            host.placeChanged = { [weak window] place in
+                if place.frame.size == size { window?.movedBySystem() }
+                size = place.frame.size
+            }
             if floats { loom_host_float_window(host.id) }
-            host.open(window.title, size: size, at: window.origin == .zero && !floats ? nil : WindowPlace(frame: window.frame), minimumSize: window.minSize == .zero ? nil : window.minSize)
+            if window.isBorderless { loom_host_bare_window(host.id) }
+            host.open(window.title, size: size, at: window.origin == .zero && !floats && !window.isBorderless ? nil : WindowPlace(frame: window.frame), minimumSize: window.minSize == .zero ? nil : window.minSize)
         } catch {
             Log.warn("\(error)")
         }
@@ -89,6 +95,8 @@ final class PresentedWindows: LoomWindowPresenter {
 
     func setFullScreen(_ window: LoomPresentedWindow, _ full: Bool) { host(of: window)?.stage?.turn(fullScreen: full) }
     func setTitle(_ window: LoomPresentedWindow, _ title: String) {}
+    func setOnTop(_ window: LoomPresentedWindow, _ onTop: Bool) { host(of: window)?.whenOpen { Desktop.keepOnTop(onTop) } }
+    func drag(_ window: LoomPresentedWindow) { host(of: window)?.whenOpen { Desktop.drag() } }
 
     func becameKey(_ window: LoomViewWindow) {
         guard runs, window.canBecomeKey else { return }
@@ -139,6 +147,11 @@ extension HostWindow {
 }
 
 extension Desktop {
+    static var keepOnTop: (Bool) -> Void = { loom_host_stay_on_top($0) }
+    static var drag: () -> Void = {
+        loom_host_move_window(1)
+        loom_host_signal()
+    }
     static var isActive: Bool { windows.count > 1 ? loom_app_active() : Screen.isWindowActive() }
 
     static func redraw(_ window: LoomHostWindow) {

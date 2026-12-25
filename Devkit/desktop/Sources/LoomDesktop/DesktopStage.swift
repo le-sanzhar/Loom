@@ -867,11 +867,15 @@ final class DesktopStage: LoomWindowSystem {
         if arranged {
             window.inLiveResize = true
             resizeEnd?.cancel()
-            let end = DispatchWorkItem { [weak self] in self?.window.inLiveResize = false }
+            let end = DispatchWorkItem { [weak self] in
+                self?.window.inLiveResize = false
+                (self?.window as? LoomPresentedWindow)?.resizeEnded()
+            }
             resizeEnd = end
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.resizePause, execute: end)
         }
         window.root.frame.size = size
+        if arranged { (window as? LoomPresentedWindow)?.resizedBySystem() }
     }
 
     func arrange(in size: CGSize, scale: Double, time: Double) {
@@ -1138,6 +1142,7 @@ final class DesktopStage: LoomWindowSystem {
         guard let window = window as? LoomPresentedWindow else { return }
         if window.isShownFullScreen { turn(fullScreen: true) } else if host?.place?.state == .fullScreen { window.turned(fullScreen: true) }
         if let host, host !== Desktop.main { host.perform { Desktop.retitle(window.title) } }
+        if window.staysOnTop { Desktop.keepOnTop(true) }
     }
 
     private func followPresses() {

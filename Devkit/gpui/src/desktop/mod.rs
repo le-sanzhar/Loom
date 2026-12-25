@@ -77,6 +77,7 @@ mod movie;
 mod notifications;
 #[cfg(target_os = "windows")]
 mod notify_icon;
+mod on_top;
 #[cfg(target_os = "linux")]
 mod player;
 #[cfg(target_os = "linux")]
