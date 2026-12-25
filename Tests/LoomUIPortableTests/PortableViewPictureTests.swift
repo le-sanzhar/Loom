@@ -116,6 +116,51 @@ final class PortableViewPictureTests: XCTestCase {
         XCTAssertTrue(surface.hidden)
     }
 
+    func testTheSnapshotOfAHiddenElementIsTakenWhereTheElementIs() throws {
+        let view = try document("HStack(spacing: 0) { Rect().frame(width: 40, height: 20) Rect().frame(width: 30, height: 20).id(\"photo\") }", CGRect(x: 0, y: 0, width: 100, height: 80)), surface = try XCTUnwrap(view.surface as? Surface)
+        let proxy = try XCTUnwrap(view.interactionView(id: "photo"))
+        view.setInteractionHidden(true, id: "photo")
+        XCTAssertGreaterThan(proxy.frame.minX, 0)
+        XCTAssertNotNil(InteractionContentAnchor(view: proxy).resolve()?.transitionImage())
+        XCTAssertEqual(surface.asked, [proxy.frame])
+    }
+
+    func testATurnedChildDoesNotTurnTheNextOne() throws {
+        let page = whitePage(), turned = LoomHostView(frame: CGRect(x: 30, y: 30, width: 20, height: 10)), next = LoomHostView(frame: CGRect(x: 0, y: 0, width: 20, height: 10))
+        (turned.backgroundColor, next.backgroundColor) = (.black, .black)
+        turned.frameCenterRotation = 90
+        page.addSubview(turned)
+        page.addSubview(next)
+        XCTAssertEqual([try shown(page, 5, 5), try shown(page, 15, 5), try shown(page, 40, 28)], [black, black, black])
+        XCTAssertEqual([try shown(page, 5, 15), try shown(page, 32, 35)], [white, white])
+    }
+
+    func testTheEdgeOfAListIsTakenFromThePlaceOfItsParent() throws {
+        let page = whitePage(), parent = LoomHostView(frame: CGRect(x: 0, y: 30, width: 60, height: 30)), child = LoomHostView(frame: CGRect(x: 0, y: 0, width: 60, height: 30))
+        child.backgroundColor = .black
+        parent.addSubview(child)
+        page.addSubview(parent)
+        child.viewport = CGRect(x: 0, y: 0, width: 60, height: 10)
+        XCTAssertEqual([try shown(page, 30, 5), try shown(page, 30, 35), try shown(page, 30, 45)], [white, black, white])
+    }
+
+    func testThePictureOfAViewKeepsItsTint() throws {
+        let page = whitePage(), view = LoomHostView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+        page.addSubview(view)
+        view.layer?.contents = Self.image(1, 1) { _, _ in [0, 0, 0, 255] }
+        XCTAssertEqual(try shown(page, 10, 10), black)
+        view.layer?.contentsTint = LoomColor(red: 1, green: 0, blue: 0, alpha: 1)
+        XCTAssertEqual(try shown(page, 10, 10), red)
+    }
+
+    func testALayerIsAsFaintInThePictureAsItsView() throws {
+        let page = whitePage(), hosted = LoomLayerView(filled(CGRect(x: 0, y: 0, width: 20, height: 20)))
+        page.addSubview(hosted)
+        XCTAssertEqual(try shown(page, 10, 10), green)
+        hosted.alphaValue = 0.5
+        for (part, expected) in zip(try shown(page, 10, 10), [128, 228, 128, 255]) { XCTAssertEqual(Int(part), expected, accuracy: 2) }
+    }
+
     func testAnInteractionViewMadeWithoutASnapshotGivesNoneUnlessARegionIsAsked() throws {
         let view = try document("Rect().frame(width: 30, height: 20).id(\"photo\")", CGRect(x: 0, y: 0, width: 100, height: 80))
         let proxy = try XCTUnwrap(view.interactionView(id: "photo", capturesSnapshot: false))
@@ -422,6 +467,9 @@ final class PortableViewPictureTests: XCTestCase {
         page.setFrameSize(CGSize(width: 5000, height: 10))
         XCTAssertNil(try region(page).transitionImage())
         XCTAssertNil(try region(page).snapshotView()?.layer?.contents)
+        window.backingScaleFactor = 1
+        page.setFrameSize(CGSize(width: 5000, height: 4000))
+        XCTAssertNil(try region(page).transitionImage())
     }
 
     func testADocumentIsUpdatedBeforeItIsPictured() throws {
