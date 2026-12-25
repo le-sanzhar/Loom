@@ -63,6 +63,8 @@ public final class LoomHostProgram {
         let stage = try DesktopStage(window, title: title)
         stage.show()
         if let buttons { Desktop.main.coverTitleBar(buttons: buttons) }
+        PresentedWindows.shared.start(with: stage)
+        defer { PresentedWindows.shared.end() }
         return try Desktop.run(stage.screen, options)
     }
 }
