@@ -139,6 +139,11 @@ pub fn closed(id: u32) {
     gone(id);
 }
 
+#[cfg(feature = "capture")]
+pub fn forget_asked() {
+    ASKED.take();
+}
+
 pub fn failed(id: u32) {
     OPENING.with_borrow_mut(|opening| opening.retain(|opening| *opening != id));
     CLOSING.with_borrow_mut(|closing| closing.retain(|closing| *closing != id));
