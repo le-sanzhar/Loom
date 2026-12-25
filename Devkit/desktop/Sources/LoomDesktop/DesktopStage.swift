@@ -3,6 +3,7 @@ import Foundation
 import LoomCompiler
 import LoomCore
 #if os(Linux) || os(Windows)
+import LoomGeometry
 import LoomNavigation
 import LoomUI
 

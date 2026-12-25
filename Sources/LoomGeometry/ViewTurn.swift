@@ -1,6 +1,4 @@
-#if LOOM_PORTABLE
 import Foundation
-import LoomGeometry
 
 public struct LoomViewTurn: Equatable {
     public let degrees: Double
@@ -35,7 +33,7 @@ public struct LoomViewTurn: Equatable {
     }
 }
 
-extension CGRect {
+package extension CGRect {
     func box(_ place: (CGPoint) -> CGPoint) -> CGRect {
         guard !isNull else { return self }
         let corners = [minX, maxX].flatMap { x in [minY, maxY].map { place(CGPoint(x: x, y: $0)) } }
@@ -43,4 +41,3 @@ extension CGRect {
         return CGRect(x: across[0], y: down[0], width: across[3] - across[0], height: down[3] - down[0])
     }
 }
-#endif
