@@ -8,12 +8,13 @@ import XCTest
 
 final class WindowsKeyMessageTests: XCTestCase {
     private var window: HWND!
+    private let rung = DispatchSemaphore(value: 0)
 
     override func setUpWithError() throws {
         try super.setUpWithError()
         window = try XCTUnwrap(CreateWindowExW(0, Array("STATIC".utf16) + [0], nil, 0, 0, 0, 0, 0, HWND(bitPattern: -3), nil, nil, nil))
-        let ring = RunLoopAlarm.ring, capturing = GlassHost.capturing, window = window
-        (RunLoopAlarm.ring, GlassHost.capturing) = ({}, false)
+        let ring = RunLoopAlarm.ring, capturing = GlassHost.capturing, window = window, rung = rung
+        (RunLoopAlarm.ring, GlassHost.capturing) = ({ rung.signal() }, false)
         addTeardownBlock {
             (RunLoopAlarm.ring, GlassHost.capturing) = (ring, capturing)
             DestroyWindow(window)
@@ -58,7 +59,7 @@ final class WindowsKeyMessageTests: XCTestCase {
     }
 
     func testTheRunLoopTakesNoMessageThatComesDuringItsTurn() {
-        for kind in [WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_KEYDOWN, WM_CHAR].map({ UINT($0) }) {
+        for kind in [WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_KEYDOWN, WM_CHAR, WM_USER].map({ UINT($0) }) {
             for turn in [loom_host_run_main_queue, {}] {
                 var message = MSG(), came = false
                 RunLoop.main.perform { came = PostMessageW(self.window, kind, 1, 0) }
@@ -69,9 +70,13 @@ final class WindowsKeyMessageTests: XCTestCase {
         }
     }
 
-    func testTheRunLoopLeavesNothingInTheQueue() {
-        for _ in 0 ..< 8 { RunLoopAlarm.attend(loom_host_run_main_queue) }
+    func testAMessageOfTheWindowStaysInTheQueueAndTheRunLoopLeavesNoneOfItsOwn() {
         var message = MSG()
+        PostMessageW(window, UINT(WM_USER), 1, 0)
+        RunLoopAlarm.attend(loom_host_run_main_queue)
+        XCTAssertEqual(rung.wait(timeout: .now() + 5), .success)
+        XCTAssertTrue(PeekMessageW(&message, window, UINT(WM_USER), UINT(WM_USER), UINT(PM_REMOVE)))
+        for _ in 0 ..< 8 { RunLoopAlarm.attend(loom_host_run_main_queue) }
         XCTAssertFalse(PeekMessageW(&message, HWND(bitPattern: -1), 0, 0, UINT(PM_NOREMOVE)), "\(message.message)")
     }
 }
