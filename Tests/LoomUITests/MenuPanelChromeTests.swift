@@ -95,6 +95,14 @@ final class MenuPanelChromeTests: XCTestCase {
         }
     }
 
+    func testMenuNeverOpensBeneathItsParentWindow() {
+        let parent = makeWindow()
+        for (level, expected) in [(NSWindow.Level.normal, NSWindow.Level.popUpMenu), (.popUpMenu, .popUpMenu), (.screenSaver, .screenSaver)] {
+            parent.level = level
+            XCTAssertEqual(LoomMenuWindow(over: parent, dark: false).level, expected)
+        }
+    }
+
     func testGlassDismissalRestoresThePreviousMainOrTheEligibleKeyWindow() {
         final class MainWindow: NSWindow {
             var restorations = 0
