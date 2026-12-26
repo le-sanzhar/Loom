@@ -402,6 +402,36 @@ mod tests {
 
     #[cfg(feature = "capture")]
     #[test]
+    fn an_edge_that_resizes_shows_its_arrows_over_the_cursor_of_the_page() {
+        use crate::desktop::{media, stage::loom_cursor, window::screen_view};
+        use gpui::{Modifiers, TestAppContext, VisualTestContext};
+        extern "C" fn page(_: f32, _: f32, _: f32, _: f64) {
+            loom_cursor(1);
+        }
+        extern "C" fn mouse(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {}
+        extern "C" fn scroll(_: f32, _: f32, _: f32, _: f32, _: bool) {}
+        extern "C" fn key(_: u32, _: u32, _: u32) {}
+        let _guard = media::tests::exclusive();
+        window::install_hooks(page, mouse, scroll, key);
+        wm::loom_host_bare_window(0);
+        let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
+        let handle = cx.open_window(EXTENT, screen_view);
+        let mut cx = VisualTestContext::from_window(handle.into(), &cx);
+        for (x, y, edge) in EDGES {
+            for (position, style) in [(point(px(x), px(y)), cursor(edge)), (EXTENT.center(), CursorStyle::PointingHand)] {
+                cx.simulate_mouse_move(position, None, Modifiers::default());
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                let shown = cx.cx.update(|cx| cx.debug_state()["windows"][0]["cursor_style"].clone());
+                assert_eq!(shown, format!("{style:?}"), "{edge:?}");
+            }
+        }
+        panes::closed(0);
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
     fn a_finger_on_the_frame_is_not_offered_to_the_screen() {
         use crate::desktop::{media, touch::loom_host_on_finger, window::screen_view};
         use gpui::{AppContext, PlatformInput, TestAppContext, TouchEvent, TouchPhase};
