@@ -1,0 +1,20 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, SWIFT_BACKTRACE: enable=no }
+jobs:
+  linux:
+    name: charts linux
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 74f5e67b5b2ff1c063ee699a6238725b9f05e15f, persist-credentials: false }
+      - run: apt-get update -q > /dev/null; apt-get install -y rustup curl python3 zlib1g-dev > /dev/null; rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+      - run: cd rust; cargo test --release --locked -p loom-charts -p loom-bridge 2>&1 | grep -E "test result|FAILED|panicked|^error"
+      - run: cargo fetch --locked --manifest-path rust/Cargo.toml; python3 rust/charts/compare.py "$RUNNER_TEMP/compare" --charts 6000 2>&1 | tail -3
+      - run: swift --version; bash Scripts/build-rust.sh
+      - run: swift build --build-tests -debug-info-format none 2>&1 | tail -40
+      - run: swift test --skip-build -debug-info-format none --filter 'Chart|Pie|LoomBridgeTests' 2>&1 | grep -vE "^Test (Case|Suite).*(started|passed)" | tail -40
