@@ -1,0 +1,429 @@
+4c4f4f4d040029000668696464656e0c706172656e7448696464656e04706167650f6e65696768626f757248696464656e026f6e0772656d6f766564046c65667406616363657074036f776e05696e6e6572067461707065640566726f6e74046261636b04776964650573686f7274096e65696768626f75720864697361626c65640670617373656406746f67676c6504676f6e65066c6561766573046c61737406416363657074066d656469756d0a616363656e745465787406616363656e740c706f696e74696e6748616e64034f776e05496e6e6572065461707065640546726f6e74044261636b04576964650553686f7274094e65696768626f75720844697361626c65640650617373656404476f6e65064c6561766573044c6173740007010102010303000401050106010701000701010001010101010201010302010505000100020101060f010408000104090001040a0001040b0001040c0001040d0001040e0001040f000104100001041100010412000104130001041400020415000006050104160022030002000005171b0003020007000d2303001900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b0003283000050801000300020000051c1b0003020007000e2303011900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b0003282901003000050901020300020000051d1b0003020007000d2303021900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b0003283000050a01040300050000051e0a0003c8010b0003282303033000050b00010002010003102901010205060300020000051f1b0003020007000d2303041900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b0003283000050c0108030002000005201b0003020007000d2303051900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b0003283000050d010a1e0004c000021e01020a0003d8040b00032802090b030002000005211b0003020007000d2303061900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003d0050b0003283000050e010d030002000005221b0003020007000d2303071900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b0003283000050f010f1b0000020e10030002000005231b0003020007000e2303081900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b000328290103300005100112030002000005241b0003020007000f2303091900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b160004000000000000e03f0a0003c8010b0003283a0002300005110114030002000005251b0003020007000e23030a1900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b000328fe000130000512011608000325020424030b3000051300030002000005261b0003020007000d23030c1900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b000328300005140119130000011a0f0001260104011b030002000005271b0003020007000e23030d1900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b00032829010630000515011d030002000005281b0003020007000d23030e1900031a1a00051812000519040003180500030c1100051a130003105100040ad7a3703d0aef3fb500051b0a0003c8010b00032830000516011f000001010003100c0103070c11131517181c1e202100000700
+case Tab goes over every control and Space presses it
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+case Shift+Tab goes back over every control and Return presses it
+key shift+tab
+key return
+key shift+tab
+key return
+key shift+tab
+key return
+key shift+tab
+key return
+key shift+tab
+key return
+key shift+tab
+key return
+key shift+tab
+key return
+key shift+tab
+key return
+key shift+tab
+key return
+key shift+tab
+key return
+key shift+tab
+key return
+key shift+tab
+key return
+case Enter presses every control
+key tab
+key enter
+key tab
+key enter
+key tab
+key enter
+key tab
+key enter
+key tab
+key enter
+key tab
+key enter
+key tab
+key enter
+key tab
+key enter
+key tab
+key enter
+key tab
+key enter
+key tab
+key enter
+case keys without a focus press nothing
+key space
+key return
+key enter
+case hidden itself: the keys
+key tab
+key tab
+key space
+set hidden true
+key space
+key return
+key enter
+set hidden false
+key space
+key return
+key enter
+key tab
+key space
+case hidden itself: Tab
+key tab
+key tab
+set hidden true
+key tab
+key space
+set hidden false
+key space
+key tab
+key space
+case hidden itself: Shift+Tab
+key tab
+key tab
+set hidden true
+key shift+tab
+key return
+set hidden false
+key return
+key shift+tab
+key return
+case in a hidden parent: the keys
+key tab
+key tab
+key tab
+key space
+set parentHidden true
+key space
+key return
+key enter
+set parentHidden false
+key space
+key return
+key enter
+key tab
+key space
+case in a hidden parent: Tab
+key tab
+key tab
+key tab
+set parentHidden true
+key tab
+key space
+set parentHidden false
+key space
+key tab
+key space
+case in a hidden parent: Shift+Tab
+key tab
+key tab
+key tab
+set parentHidden true
+key shift+tab
+key return
+set parentHidden false
+key return
+key shift+tab
+key return
+case on a page that is turned: the keys
+key tab
+key tab
+key tab
+key tab
+key tab
+key space
+set page 1
+key space
+key return
+key enter
+set page 0
+key space
+key return
+key enter
+key tab
+key space
+case on a page that is turned: Tab
+key tab
+key tab
+key tab
+key tab
+key tab
+set page 1
+key tab
+key space
+set page 0
+key space
+key tab
+key space
+case on a page that is turned: Shift+Tab
+key tab
+key tab
+key tab
+key tab
+key tab
+set page 1
+key shift+tab
+key return
+set page 0
+key return
+key shift+tab
+key return
+case on the next page that is turned back: the keys
+set page 1
+key tab
+key tab
+key tab
+key tab
+key tab
+key space
+set page 0
+key space
+key return
+key enter
+set page 1
+key space
+key return
+key enter
+key tab
+key space
+case on the next page that is turned back: Tab
+set page 1
+key tab
+key tab
+key tab
+key tab
+key tab
+set page 0
+key tab
+key space
+set page 1
+key space
+key tab
+key space
+case on the next page that is turned back: Shift+Tab
+set page 1
+key tab
+key tab
+key tab
+key tab
+key tab
+set page 0
+key shift+tab
+key return
+set page 1
+key return
+key shift+tab
+key return
+case in an alternative that no longer fits: the keys
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key space
+width 320
+key space
+key return
+key enter
+width 400
+key space
+key return
+key enter
+key tab
+key space
+case in an alternative that no longer fits: Tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+width 320
+key tab
+key space
+width 400
+key space
+key tab
+key space
+case in an alternative that no longer fits: Shift+Tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+width 320
+key shift+tab
+key return
+width 400
+key return
+key shift+tab
+key return
+case in the short alternative when the wide one fits again: the keys
+width 320
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key space
+width 400
+key space
+key return
+key enter
+width 320
+key space
+key return
+key enter
+key tab
+key space
+case in the short alternative when the wide one fits again: Tab
+width 320
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+width 400
+key tab
+key space
+width 320
+key space
+key tab
+key space
+case in the short alternative when the wide one fits again: Shift+Tab
+width 320
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+width 400
+key shift+tab
+key return
+width 320
+key return
+key shift+tab
+key return
+case removed: the keys
+key shift+tab
+key shift+tab
+key shift+tab
+key space
+set removed true
+key space
+key return
+key enter
+set removed false
+key space
+key return
+key enter
+key shift+tab
+key space
+case removed: Tab
+key shift+tab
+key shift+tab
+key shift+tab
+set removed true
+key tab
+key space
+set removed false
+key space
+key tab
+key space
+case removed: Shift+Tab
+key shift+tab
+key shift+tab
+key shift+tab
+set removed true
+key shift+tab
+key return
+set removed false
+key return
+key shift+tab
+key return
+case hidden by its own press
+key shift+tab
+key shift+tab
+key space
+key space
+key return
+key enter
+set left false
+key space
+key tab
+key space
+case another control is hidden
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+set neighbourHidden true
+key space
+key tab
+key space
+key shift+tab
+key space
+set neighbourHidden false
+key space
+key tab
+key space
+case hidden before Tab
+set hidden true
+set parentHidden true
+set removed true
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+key tab
+key space
+case the same alternative still fits
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+width 380
+key space
+key return
+key enter
