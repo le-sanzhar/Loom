@@ -13,6 +13,6 @@ jobs:
       - uses: actions/checkout@v4
         with: { ref: b0bf074b28c8bbed5e9c79881b86c8b026e170f0, persist-credentials: false }
       - run: apt-get update -q > /dev/null; apt-get install -y rustup curl zlib1g-dev > /dev/null; rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
-      - run: swift --version; bash scripts/build-rust.sh
+      - run: swift --version; bash Scripts/build-rust.sh
       - run: swift build --build-tests -debug-info-format none 2>&1 | tail -40
       - run: swift test --skip-build -debug-info-format none --filter LoomBridgeTests 2>&1 | grep -vE "^Test (Case|Suite).*(started|passed)" | tail -40
