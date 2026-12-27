@@ -60,17 +60,19 @@ impl Media {
         };
         let soft = &mut self.soft[index];
         if let Some(known) = soft.images.iter_mut().find(|known| known.tint == tint) {
-            known.used.show();
+            known.used.show(());
             return Some(known.image.clone());
         }
         let image = prepare(&soft.pixels, tint)?;
-        soft.images.push(SoftImage { tint, image: image.clone(), used: Showing::here() });
+        let mut used = Showing::default();
+        used.show(());
+        soft.images.push(SoftImage { tint, image: image.clone(), used });
         Some(image)
     }
 
     pub(super) fn retire_soft(&mut self, retired: &mut Vec<Arc<RenderImage>>) {
         self.soft.retain_mut(|soft| {
-            sweep_vec(&mut soft.images, |known| known.used.sweep(), |known| retired.push(known.image));
+            sweep_vec(&mut soft.images, |known| known.used.sweep(|used| used.has(())), |known| retired.push(known.image));
             !soft.images.is_empty()
         });
     }
@@ -255,7 +257,7 @@ mod tests {
         assert!(Arc::ptr_eq(&kept[2], &d));
         for _ in 0..8 {
             for known in &mut media.soft[0].images {
-                known.used = Showing::here();
+                known.used.show(());
             }
             media.retire_soft(&mut retired);
             assert_eq!(media.soft[0].images.as_ptr(), ptr);

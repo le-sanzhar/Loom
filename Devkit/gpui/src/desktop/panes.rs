@@ -43,28 +43,34 @@ impl Kept {
 }
 
 #[derive(Default)]
-pub struct Showing(Vec<u32>);
+pub struct Showing<T = ()>(Vec<(u32, T)>);
 
-impl Showing {
-    pub fn here() -> Self {
-        Self(vec![current()])
-    }
-
-    pub fn show(&mut self) {
-        if !self.is_here() {
-            self.0.push(current());
+impl<T: Copy + PartialEq> Showing<T> {
+    pub fn show(&mut self, what: T) {
+        let shown = (current(), what);
+        if !self.0.contains(&shown) {
+            self.0.push(shown);
         }
     }
 
-    pub fn is_here(&self) -> bool {
-        self.0.contains(&current())
+    pub fn has(&self, what: T) -> bool {
+        self.0.iter().any(|(_, shown)| *shown == what)
     }
 
-    pub fn sweep(&mut self) -> bool {
-        self.0.retain(|&pane| pane == current() || is_open(pane));
-        let is_shown = !self.0.is_empty();
-        self.0.retain(|&pane| pane != current());
-        is_shown
+    pub fn is_here(&self) -> bool {
+        self.0.iter().any(|(pane, _)| *pane == current())
+    }
+
+    pub fn sweep<R>(&mut self, read: impl FnOnce(&Self) -> R) -> R {
+        let here = current();
+        self.0.retain(|(pane, _)| *pane == here || is_open(*pane));
+        let result = read(self);
+        self.0.retain(|(pane, _)| *pane != here);
+        result
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
     }
 }
 
@@ -711,7 +717,7 @@ mod tests {
         two(|cx, first, second| {
             let ids = [picture(), picture()];
             let mut held = || {
-                [first, second].map(|window| draw(cx, window));
+                [first, second].into_iter().for_each(|window| draw(cx, window));
                 ids.map(media::tests::prepared)
             };
             paints(move |pane| image(ids[pane as usize], RED, 20.));
@@ -728,7 +734,7 @@ mod tests {
         two(|cx, first, second| {
             let id = picture();
             let mut texture = || {
-                [first, second].map(|window| draw(cx, window));
+                [first, second].into_iter().for_each(|window| draw(cx, window));
                 media::texture_id(id)
             };
             paints(move |pane| if pane == 0 { pattern(id) });
@@ -771,7 +777,7 @@ mod tests {
                     pattern(tiled);
                 }
             });
-            [second, first].map(|window| draw(cx, window));
+            [second, first].into_iter().for_each(|window| draw(cx, window));
             assert!(tints(sharp) == [RED] && media::texture_id(tiled).is_some());
             close(cx, second);
             draw(cx, first);
@@ -791,9 +797,9 @@ mod tests {
                 assert!(tints(shared).contains(&RED) && tints(shared).len() <= 3 && tints(alone).len() <= 2, "{step}");
             }
             paints(|_| {});
-            [first, first].map(|window| draw(cx, window));
+            [first, first].into_iter().for_each(|window| draw(cx, window));
             assert_eq!([shared, alone].map(tints), [vec![RED], vec![]]);
-            [second, first].map(|window| draw(cx, window));
+            [second, first].into_iter().for_each(|window| draw(cx, window));
             assert!(tints(shared).is_empty());
         });
     }
@@ -803,11 +809,11 @@ mod tests {
         two(|cx, first, second| {
             let id = picture();
             paints(move |pane| [RED, [GREEN, BLUE][pane as usize]].into_iter().for_each(|tint| image(id, tint, 20.)));
-            [first, second].map(|window| draw(cx, window));
+            [first, second].into_iter().for_each(|window| draw(cx, window));
             let held = media::tests::prepared(id);
             assert_eq!(tints(id), [BLUE, GREEN, RED]);
             paints(move |pane| if pane == 0 { image(id, RED, 20.) });
-            [second, first, second, first].map(|window| draw(cx, window));
+            [second, first, second, first].into_iter().for_each(|window| draw(cx, window));
             assert_eq!(media::tests::prepared(id), held[2..]);
         });
     }
@@ -863,7 +869,7 @@ mod tests {
                 shows(width);
                 draw(cx, second);
                 assert_eq!(is_reading(id), reads, "{width}");
-                [first, first].map(|window| draw(cx, window));
+                [first, first].into_iter().for_each(|window| draw(cx, window));
             }
             wait_until(|| !is_reading(id));
         });
