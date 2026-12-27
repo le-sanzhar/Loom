@@ -1,0 +1,23 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, SWIFT_BACKTRACE: enable=no }
+jobs:
+  mac:
+    name: swift view on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-latest] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 70fdcebd348acff89aa5f4512ae4b7cb8f3ca3f3, persist-credentials: false }
+      - run: sw_vers; swift --version; rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; bash Scripts/build-rust.sh
+      # Xcode 26 doesn't build the oldest macOS target of the package, so it is raised here only
+      - run: sed -i '' 's/.macOS(.v10_13)/.macOS(.v12)/' Package.swift; git diff --stat
+      - run: swift build --build-tests 2>&1 | tail -40
+      - run: |
+          code=0; swift test --skip-build --filter FocusableOptOutTests > raw.txt 2>&1 || code=$?
+          grep -aE "Test Case|error:|Executed" raw.txt || tail -40 raw.txt
+          grep -aqE "testAScreenReaderHearsAndPressesTheFocusedControlInsideARow.* passed" raw.txt || exit 1
+          exit $code
