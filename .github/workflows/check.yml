@@ -2,7 +2,7 @@ name: check
 on: { push: { branches: ['checks/**'] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
-env: { CARGO_TERM_COLOR: never, RUST_MIN_STACK: '16777216', RUST_BACKTRACE: '1', CHANGE: 70fdcebd348acff89aa5f4512ae4b7cb8f3ca3f3, BASE: b0fb684997c13407f437b74f7642b2f9e51c87b7 }
+env: { CARGO_TERM_COLOR: never, RUST_MIN_STACK: '16777216', RUST_BACKTRACE: '1', CHANGE: 5a629959f7334932d689c96102e7f3a6c0458990, BASE: b0fb684997c13407f437b74f7642b2f9e51c87b7 }
 jobs:
   rust:
     name: rust ${{ matrix.side }} ${{ matrix.mode }}
@@ -35,14 +35,33 @@ jobs:
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with: { name: "names-${{ matrix.side }}-${{ matrix.mode }}", path: "${{ runner.temp }}/names-*.txt" }
-      - name: the test with a later row, then the same with the wrong row on purpose
-        if: matrix.side == 'change' && matrix.mode == 'debug'
-        working-directory: loom/rust
+
+  breaks:
+    name: the tests notice a broken change
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.CHANGE }}", persist-credentials: false }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+      - working-directory: rust
         run: |
-          cargo test --locked -p loom-runtime --test access 2>&1 | grep -E "^test |left:|right:|^error"
-          sed -i 's/Some(at as u32 - 1)/Some(0)/; s/above\[at - 1\]/above[0]/' runtime/src/access/mod.rs; git diff --stat -- runtime/src
-          if cargo test --locked -p loom-runtime --test access > broken.txt 2>&1; then echo "the test did not notice the wrong row"; exit 1; fi
-          grep -E "^test |left:|right:|^error" broken.txt
+          F=runtime/src/access/mod.rs; bad=0
+          t() { code=0; cargo test --locked -p loom-runtime --test access > out.txt 2>&1 || code=$?; grep -E "^test |left:|right:|^error" out.txt || true; }
+          echo "=== the change as it is"; t; [ $code = 0 ] || bad=1
+          broken() {
+            echo "=== without: $1"; sed -i "$2" $F
+            if git diff --quiet -- $F; then echo "nothing was changed"; bad=1; return; fi
+            git diff -U0 -- $F | grep "^[+-] "; t; shift 2
+            for name in "$@"; do grep -q "^test $name .* FAILED" out.txt && echo "noticed by $name" || { echo "NOT noticed by $name"; bad=1; }; done
+            git checkout -q -- $F
+          }
+          broken "the check for silent parts" 's/while !self.hidden(e) \&\& !self.withheld(\&self.string(e, key::ROLE)?) {/while !self.hidden(e) {/' a_focused_field_that_is_silent_for_a_screen_reader_stays_unnamed_inside_its_row
+          broken "the check for the chosen page or alternative" 's/if !self.speaks(e, chosen) {/if false {/' a_focused_control_of_an_alternative_that_no_longer_fits_leaves_the_row a_focused_control_of_a_page_that_is_turned_away_leaves_the_row
+          broken "the row that holds the control" 's/Some(at as u32 - 1)/Some(0)/; s/above\[at - 1\]/above[0]/' a_focused_control_belongs_to_the_outer_row_that_holds_it
+          broken "the rule for sensitive parts" 's/role == "none" || role == "sensitive" \&\& !self.host.reads_sensitive()/role == "none"/' a_focused_sensitive_control_is_named_only_for_a_host_that_reads_it
+          broken "the visit of the focused control" 's/if self.around_focus.contains(\&e) =>/if false =>/' a_focused_control_inside_a_tappable_row_is_heard_and_pressed a_focused_sensitive_control_is_named_only_for_a_host_that_reads_it
+          exit $bad
 
   compare:
     needs: [rust]
