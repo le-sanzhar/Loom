@@ -2,7 +2,7 @@ name: check
 on: { push: { branches: ['checks/**'] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
-env: { CARGO_TERM_COLOR: never, RUST_MIN_STACK: '16777216', RUST_BACKTRACE: '1', CHANGE: 5a629959f7334932d689c96102e7f3a6c0458990, BASE: b0fb684997c13407f437b74f7642b2f9e51c87b7 }
+env: { CARGO_TERM_COLOR: never, RUST_MIN_STACK: '16777216', RUST_BACKTRACE: '1', CHANGE: 85be9ace9478d515754f88e2e0c7d362953e9459, BASE: 0f7103d8c4c846fd88d87ff8fd95e7ebb8fe62af }
 jobs:
   rust:
     name: rust ${{ matrix.side }} ${{ matrix.mode }}
@@ -50,17 +50,20 @@ jobs:
           t() { code=0; cargo test --locked -p loom-runtime --test access > out.txt 2>&1 || code=$?; grep -E "^test |left:|right:|^error" out.txt || true; }
           echo "=== the change as it is"; t; [ $code = 0 ] || bad=1
           broken() {
-            echo "=== without: $1"; sed -i "$2" $F
+            echo "=== without: $1"; perl -0pi -e "$2" $F
             if git diff --quiet -- $F; then echo "nothing was changed"; bad=1; return; fi
             git diff -U0 -- $F | grep "^[+-] "; t; shift 2
             for name in "$@"; do grep -q "^test $name .* FAILED" out.txt && echo "noticed by $name" || { echo "NOT noticed by $name"; bad=1; }; done
             git checkout -q -- $F
           }
-          broken "the check for silent parts" 's/while !self.hidden(e) \&\& !self.withheld(\&self.string(e, key::ROLE)?) {/while !self.hidden(e) {/' a_focused_field_that_is_silent_for_a_screen_reader_stays_unnamed_inside_its_row
-          broken "the check for the chosen page or alternative" 's/if !self.speaks(e, chosen) {/if false {/' a_focused_control_of_an_alternative_that_no_longer_fits_leaves_the_row a_focused_control_of_a_page_that_is_turned_away_leaves_the_row
-          broken "the row that holds the control" 's/Some(at as u32 - 1)/Some(0)/; s/above\[at - 1\]/above[0]/' a_focused_control_belongs_to_the_outer_row_that_holds_it
-          broken "the rule for sensitive parts" 's/role == "none" || role == "sensitive" \&\& !self.host.reads_sensitive()/role == "none"/' a_focused_sensitive_control_is_named_only_for_a_host_that_reads_it
-          broken "the visit of the focused control" 's/if self.around_focus.contains(\&e) =>/if false =>/' a_focused_control_inside_a_tappable_row_is_heard_and_pressed a_focused_sensitive_control_is_named_only_for_a_host_that_reads_it
+          broken "the check for silent parts" 's/while \Q!self.hidden(e) && !self.withheld(&self.string(e, key::ROLE)?) {\E/while !self.hidden(e) {/' a_focused_field_that_is_silent_for_a_screen_reader_stays_unnamed_inside_its_row
+          broken "the check for the chosen page or alternative" 's/if \Q!self.speaks(e, chosen) {\E/if false {/' a_focused_control_of_an_alternative_that_no_longer_fits_leaves_the_row a_focused_control_of_a_page_that_is_turned_away_leaves_the_row
+          broken "the row that holds the control" 's/Some\(at as u32 - 1\)/Some(0)/; s/above\[at - 1\]/above[0]/' a_focused_control_belongs_to_the_outer_row_that_holds_it
+          broken "the rule for sensitive parts" 's/\Qrole == "none" || role == "sensitive" && !self.host.reads_sensitive()\E/role == "none"/' a_focused_sensitive_control_is_named_only_for_a_host_that_reads_it
+          broken "the visit of the focused control" 's/if \Qself.around_focus.contains(&e) =>\E/if false =>/' a_focused_control_inside_a_tappable_row_is_heard_and_pressed a_focused_sensitive_control_is_named_only_for_a_host_that_reads_it
+          F=runtime/src/page.rs
+          broken "the new number of the focus before the tree is built" 's/(        if let \(Some\(state\), Some\(captured\)\) = \(&mut self.interaction, captured\) \{\n            state.controls.rebind_instances[^\n]*\n        \}\n)(.*?)(        self.surface = surface;\n)/$2$1$3/s' a_focused_control_keeps_its_name_in_the_frame_a_row_appears_above_it a_focused_control_keeps_its_name_in_the_frame_a_row_above_it_goes no_other_control_is_named_in_the_frame_the_focused_one_goes a_focused_control_keeps_its_name_in_the_frame_a_press_adds_a_row_above_it
+          broken "the new number of the focus after a press" 's/(self\.present_with_field\(self\.surface, host, false, None, )Some\(captured\)/$1None/' a_focused_control_keeps_its_name_in_the_frame_a_press_adds_a_row_above_it
           exit $bad
 
   compare:
