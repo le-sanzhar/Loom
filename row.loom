@@ -1,0 +1,14 @@
+state on = true
+
+VStack(spacing: 0) {
+    HStack(spacing: 0) {
+        Text("Anna")
+        Button("Accept") { emit("accept") }
+        Text("Decline").onTap { emit("decline") }
+        Toggle(isOn: $on)
+        TextField("Note")
+        Text("Hold").onLongPress { emit("hold") }
+        Text("Hidden").accessibility(role: "none").onTap { }
+    }.onTap { emit("row") }
+    Button("Last") { }
+}

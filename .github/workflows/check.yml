@@ -1,0 +1,71 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, SWIFT_BACKTRACE: enable=no, CARGO_PROFILE_RELEASE_LTO: 'off', LANG: C.UTF-8, CHANGE: 27f1e3ee3fc38929267e9a0dd5181b7d85064791, BASE: f06e1add8398b35a9a097f4175769bb89199620f }
+jobs:
+  rust:
+    name: rust tree ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { side: [change, base] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.side == 'change' && env.CHANGE || env.BASE }}", persist-credentials: false, path: loom }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; cp checks/access_tree.rs loom/rust/runtime/tests/
+      - working-directory: loom/rust
+        run: |
+          set -o pipefail
+          cargo test --locked -p loom-runtime --test access_tree -- --nocapture 2>&1 | tee raw.txt | grep -E "^TREE|^test |^error"
+          { echo '```'; grep "^TREE tabs=2 " raw.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - working-directory: loom/rust
+        run: |
+          set -o pipefail
+          cargo test --locked -p loom-runtime -p loom-bridge --no-fail-fast 2>&1 | tee all.txt | grep -E "^test result|FAILED|panicked at|^error"
+
+  linux:
+    name: swift desktop on linux
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.CHANGE }}", persist-credentials: false, path: loom }
+      - run: apt-get update -q > /dev/null; apt-get install -y build-essential cmake python3 ffmpeg rustup curl zlib1g-dev fonts-dejavu-core libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config > /dev/null
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; cd loom; bash Scripts/build-rust.sh
+      - name: library of the host
+        working-directory: loom/Devkit/gpui
+        run: |
+          cargo rustc --release --locked --lib --features capture --crate-type cdylib -- -C "link-arg=-Wl,-soname,libloom_gpui.so"
+          for v in LOOM_HOST_LIBRARY LD_LIBRARY_PATH LIBRARY_PATH; do echo "$v=$PWD/target/release" >> "$GITHUB_ENV"; done
+      - name: build the tests
+        run: |
+          cp checks/AccessTreeTests.swift loom/Devkit/desktop/Tests/LoomDesktopTests/
+          cd loom/Devkit/desktop; swift --version; swift build --build-tests -debug-info-format none 2>&1 | tail -40; exit ${PIPESTATUS[0]}
+      - name: our old tests and the tree
+        working-directory: loom/Devkit/desktop
+        run: |
+          code=0; ACCESS_PAGE="$GITHUB_WORKSPACE/checks/row.loom" swift test --skip-build -debug-info-format none --filter 'KeyboardFocusTests|AccessTreeTests' > raw.txt 2>&1 || code=$?
+          grep -aE "TREE|Test Case|error:|Executed" raw.txt || tail -40 raw.txt
+          { echo '```'; grep -aoE "TREE tabs=2 .*" raw.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -aqE "testAScreenReaderHearsAndPressesTheFocusedControlInsideARow.* passed" raw.txt && exit $code
+
+  mac:
+    name: swift view on mac
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.CHANGE }}", persist-credentials: false }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; bash Scripts/build-rust.sh
+      # Xcode 26 doesn't build the oldest macOS target of the package, so it is raised here only
+      - run: sed -i '' 's/.macOS(.v10_13)/.macOS(.v12)/' Package.swift; git diff --stat
+      - run: swift build --build-tests 2>&1 | tail -40; exit ${PIPESTATUS[0]}
+      - run: |
+          code=0; swift test --skip-build --filter FocusableOptOutTests > raw.txt 2>&1 || code=$?
+          grep -aE "Test Case|error:|Executed" raw.txt || tail -40 raw.txt
+          grep -aqE "testAScreenReaderHearsAndPressesTheFocusedControlInsideARow.* passed" raw.txt && exit $code
