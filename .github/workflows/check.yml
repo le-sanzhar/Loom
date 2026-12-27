@@ -2,29 +2,48 @@ name: check
 on: { push: { branches: ['checks/**'] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
-env: { CARGO_TERM_COLOR: never, SWIFT_BACKTRACE: enable=no }
+env: { CARGO_TERM_COLOR: never, SWIFT_BACKTRACE: enable=no, T: testTheGlyphRainRecipeCompilesAndStepsScrambleThenPiece }
 jobs:
   mac:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { side: change, ref: 74f5e67b5b2ff1c063ee699a6238725b9f05e15f }
+          - { side: change, ref: d878247c0188a47ec2bebc205aa26d85e6933930 }
           - { side: base, ref: 352b934c7837bc68d828ea7ca05b403dfac044e1 }
-    name: charts mac ${{ matrix.side }}
+    name: text test mac ${{ matrix.side }}
     runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ matrix.ref }}", persist-credentials: false }
-      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; sw_vers; uname -m; swift --version
-      - run: bash scripts/build-rust.sh
+      - run: git rev-parse HEAD; rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; sw_vers; uname -m; swift --version
+      - run: bash Scripts/build-rust.sh
       # Xcode 26 doesn't build the oldest macOS target of the package, so it is raised here only
       - run: sed -i '' 's/.macOS(.v10_13)/.macOS(.v12)/' Package.swift; git diff --stat
-      - run: swift build --build-tests 2>&1 | tail -40
-      - name: the text test that only matched the filter by its name
+      - run: swift build --build-tests 2>&1 | tail -20
+      - name: a program that tells whether macOS reduces motion
+        run: |
+          echo 'import AppKit; print("reduce motion:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)' > "$RUNNER_TEMP/main.swift"
+          swiftc "$RUNNER_TEMP/main.swift" -o "$RUNNER_TEMP/motion"
+          cat > "$RUNNER_TEMP/one.sh" <<'S'
+          "$RUNNER_TEMP/motion"
+          code=0; swift test --skip-build --filter "$T" > "$RUNNER_TEMP/one.txt" 2>&1 || code=$?
+          cat "$RUNNER_TEMP/one.txt"
+          n=$(grep -cE "^Test Case .*$T.* started" "$RUNNER_TEMP/one.txt" || true); all=$(grep -cE "^Test Case .* started" "$RUNNER_TEMP/one.txt" || true)
+          echo "started: $all, of them this test: $n, exit $code"
+          [ "$n" = 1 ] && [ "$all" = 1 ] || { echo "not exactly one test"; exit 2; }
+          exit $code
+          S
+      - name: the test on the machine as it is
+        id: as_it_is
         continue-on-error: true
-        run: swift test --skip-build --filter testTheGlyphRainRecipeCompilesAndStepsScrambleThenPiece 2>&1 | tail -12
-      - name: charts and the bridge
-        if: always()
-        run: swift test --skip-build --filter 'Chart|Pie|LoomBridgeTests' --skip testTheGlyphRainRecipeCompilesAndStepsScrambleThenPiece 2>&1 | grep -vE "^Test (Case|Suite).*(started|passed)" | tail -60
+        run: bash "$RUNNER_TEMP/one.sh"
+      - name: the test with reduced motion switched off
+        id: motion_off
+        continue-on-error: true
+        run: defaults write com.apple.universalaccess reduceMotion -bool false; sleep 2; bash "$RUNNER_TEMP/one.sh"
+      - name: result
+        run: |
+          echo "${{ matrix.side }}: as it is ${{ steps.as_it_is.outcome }}, reduced motion off ${{ steps.motion_off.outcome }}"
+          [ "${{ steps.as_it_is.outcome }}" = success ] || [ "${{ steps.motion_off.outcome }}" = success ]
