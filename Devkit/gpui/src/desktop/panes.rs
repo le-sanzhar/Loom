@@ -50,17 +50,14 @@ impl Showing {
         1 << (pane % u64::BITS)
     }
 
-    #[inline]
     pub fn show(&mut self) {
         self.0 |= Self::mark(current());
     }
 
-    #[inline]
     pub fn is_here(&self) -> bool {
         self.0 & Self::mark(current()) != 0
     }
 
-    #[inline]
     pub fn sweep(&mut self) -> bool {
         let (here, was_here) = (Self::mark(current()), self.is_here());
         self.0 &= !here;
@@ -70,7 +67,6 @@ impl Showing {
         was_here || self.0 != 0
     }
 
-    #[cold]
     fn forget_closed(&mut self) {
         self.0 &= OPEN.with_borrow(|open| open.iter().fold(0, |marks, pane| marks | Self::mark(pane.id)));
     }
