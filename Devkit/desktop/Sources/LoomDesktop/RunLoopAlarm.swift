@@ -86,7 +86,7 @@ enum RunLoopAlarm {
                 PeekMessageW(&message, thread, taken, taken, UINT(PM_REMOVE))
             }
         }
-        return RunLoop.main.limitDate(forMode: .default).flatMap { $0 < .distantFuture ? $0.timeIntervalSinceReferenceDate : nil }
+        return Date.timeIntervalSinceReferenceDate + 0.02
     }
     #endif
 
