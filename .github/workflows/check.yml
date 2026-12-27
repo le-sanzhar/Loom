@@ -1,0 +1,22 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, SWIFT_BACKTRACE: enable=no, BASE: 543fca2cdbbf50b34c2f08bc47a50191749a1915 }
+jobs:
+  keys:
+    name: the same keys before and after
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/Loom, ref: "${{ env.BASE }}", persist-credentials: false, path: loom }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; swift --version
+      - run: |
+          cd loom; bash Scripts/build-rust.sh 2>&1 | tail -3
+          # Xcode 26 does not build the oldest macOS target of the package, so it is raised here only
+          sed -i '' 's/.macOS(.v10_13)/.macOS(.v12)/' Package.swift
+          echo 'package.targets.removeAll { $0.type == .test && $0.name != "LoomUITests" }' >> Package.swift
+          bash ../checks/keys.sh
