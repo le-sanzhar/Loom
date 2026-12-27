@@ -365,7 +365,7 @@ struct Media {
     tick: i64,
     pixels: Option<Pixmap>,
     prepared: HashMap<u32, Arc<RenderImage>>,
-    used: Showing<u32>,
+    used: Vec<(u32, Showing)>,
     painted: Showing,
     idle: u32,
     softens: bool,
@@ -415,6 +415,14 @@ impl Media {
             _ => crate::budget::pixmap_bytes(self.size.0, self.size.1).saturating_mul(self.frames as usize),
         };
         frames.saturating_add(reduced)
+    }
+
+    fn uses(&mut self, tint: u32) {
+        let at = self.used.iter().position(|(used, _)| *used == tint).unwrap_or_else(|| {
+            self.used.push((tint, Showing::default()));
+            self.used.len() - 1
+        });
+        self.used[at].1.show();
     }
 
     fn can_shrink(&self) -> bool {
@@ -780,16 +788,15 @@ fn retire_idle(store: &mut Store) {
             media.drew = std::mem::take(&mut media.drawn);
             media.extent.settle();
         }
-        if media.painted.sweep(|painted| painted.has(())) {
+        if media.painted.sweep() {
             media.idle = 0;
-            media.used.sweep(|used| {
-                store.retired.extend(
-                    media
-                        .prepared
-                        .extract_if(|key, _| !used.has(*key))
-                        .map(|(_, image)| image),
-                );
-            });
+            media.used.retain_mut(|(_, used)| used.sweep());
+            store.retired.extend(
+                media
+                    .prepared
+                    .extract_if(|key, _| !media.used.iter().any(|(tint, _)| tint == key))
+                    .map(|(_, image)| image),
+            );
         } else {
             media.idle = media.idle.saturating_add(1);
             if media.idle >= crate::budget::PREPARED_IDLE_SWEEPS {
@@ -1076,10 +1083,10 @@ pub fn loom_image_paint(
             media.larger = Some(media.larger.map_or(side, |larger| larger.max(side)));
             s.asked.push(index);
         }
-        media.painted.show(());
+        media.painted.show();
         media.idle = 0;
         let tint = seen(tint);
-        media.used.show(tint);
+        media.uses(tint);
         if let Some(image) = media.prepared.get(&tint) {
             return Some(image.clone());
         }
@@ -1112,9 +1119,9 @@ pub fn loom_image_keep(id: u32, tint: u32) -> u32 {
         if media.softens || media.texture.is_some() || tint != 0 && !media.prepared.is_empty() && !media.prepared.contains_key(&tint) {
             return 0;
         }
-        media.painted.show(());
+        media.painted.show();
         media.idle = 0;
-        media.used.show(tint);
+        media.uses(tint);
         media.stamp.max(1)
     })
 }
@@ -1167,9 +1174,9 @@ pub mod tests {
         panic!("media job timed out");
     }
 
-    fn showing<T: Copy + Default + PartialEq>(all: impl IntoIterator<Item = T>) -> Showing<T> {
+    fn showing() -> Showing {
         let mut showing = Showing::default();
-        all.into_iter().for_each(|what| showing.show(what));
+        showing.show();
         showing
     }
 
@@ -2319,8 +2326,8 @@ pub mod tests {
                     (0, dummy_image(8, 8)),
                     (0x3390ecff, dummy_image(8, 8)),
                 ]),
-                used: showing([0, 0x3390ecff]),
-                painted: showing([()]),
+                used: [0, 0x3390ecff].map(|tint| (tint, showing())).into(),
+                painted: showing(),
                 ..Media::default()
             });
         });
@@ -2400,8 +2407,8 @@ pub mod tests {
                 (0x3390ec80, stale_a),
                 (0xff0000ff, stale_b),
             ]),
-            used: showing([0, 0x3390ecff]),
-            painted: showing([()]),
+            used: [0, 0x3390ecff].map(|tint| (tint, showing())).into(),
+            painted: showing(),
             idle: 5,
             ..Media::default()
         });
@@ -2409,7 +2416,7 @@ pub mod tests {
         let media = &store.items[0];
         assert_eq!(media.idle, 0);
         assert!(!media.painted.is_here());
-        assert!(!media.used.is_here());
+        assert!(!media.used.iter().any(|(_, used)| used.is_here()));
         assert_eq!(media.prepared.len(), 2);
         assert!(Arc::ptr_eq(&media.prepared[&0], &kept_a));
         assert!(Arc::ptr_eq(&media.prepared[&0x3390ecff], &kept_b));

@@ -43,34 +43,29 @@ impl Kept {
 }
 
 #[derive(Default)]
-pub struct Showing<T = ()>(Vec<(u32, T)>);
+pub struct Showing(u64);
 
-impl<T: Copy + PartialEq> Showing<T> {
-    pub fn show(&mut self, what: T) {
-        let shown = (current(), what);
-        if !self.0.contains(&shown) {
-            self.0.push(shown);
-        }
+impl Showing {
+    fn mark(pane: u32) -> u64 {
+        1 << (pane % u64::BITS)
     }
 
-    pub fn has(&self, what: T) -> bool {
-        self.0.iter().any(|(_, shown)| *shown == what)
+    pub fn show(&mut self) {
+        self.0 |= Self::mark(current());
     }
 
     pub fn is_here(&self) -> bool {
-        self.0.iter().any(|(pane, _)| *pane == current())
+        self.0 & Self::mark(current()) != 0
     }
 
-    pub fn sweep<R>(&mut self, read: impl FnOnce(&Self) -> R) -> R {
-        let here = current();
-        self.0.retain(|(pane, _)| *pane == here || is_open(*pane));
-        let result = read(self);
-        self.0.retain(|(pane, _)| *pane != here);
-        result
-    }
-
-    pub fn clear(&mut self) {
-        self.0.clear();
+    pub fn sweep(&mut self) -> bool {
+        let here = Self::mark(current());
+        if self.0 & !here != 0 {
+            self.0 &= OPEN.with_borrow(|open| open.iter().fold(here, |marks, pane| marks | Self::mark(pane.id)));
+        }
+        let is_shown = self.0 != 0;
+        self.0 &= !here;
+        is_shown
     }
 }
 

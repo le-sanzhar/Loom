@@ -36,12 +36,12 @@ impl Media {
             self.texture = Some(Texture { tick, id: next_id(), image, painted: Showing::default() });
         }
         let texture = self.texture.as_mut()?;
-        texture.painted.show(());
+        texture.painted.show();
         Some(Rc::clone(&texture.image))
     }
 
     pub(super) fn retire_texture(&mut self) {
-        if self.texture.as_mut().is_some_and(|texture| !texture.painted.sweep(|painted| painted.has(()))) {
+        if self.texture.as_mut().is_some_and(|texture| !texture.painted.sweep()) {
             self.texture = None;
         }
     }
@@ -88,7 +88,7 @@ pub fn loom_pattern_paint(
         let media = &mut s.items[index as usize];
         media.ask(u32::MAX);
         media.read_larger(s.generation, index, u32::MAX);
-        media.painted.show(());
+        media.painted.show();
         media.idle = 0;
         let picture = media.texture()?;
         Some((media.texture.as_ref()?.id, picture))
