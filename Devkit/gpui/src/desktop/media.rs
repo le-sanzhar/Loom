@@ -29,7 +29,7 @@ pub use hosted::{MAX_SIDE, show_snapshot};
 #[cfg(target_os = "linux")]
 pub use hosted::{MAX_PAGE_SIDE, show_page};
 #[cfg(test)]
-pub use {enlarged::Enlarged, hosted::{loom_image_close, loom_image_create, loom_image_push}, pixels::{loom_pixels_paint, with_enlarged}, still::loom_image_read};
+pub use {enlarged::Enlarged, hosted::{loom_image_close, loom_image_create, loom_image_push}, pattern::{loom_pattern_paint, texture_id}, pixels::{loom_pixels_paint, with_enlarged}, still::{loom_image_from, loom_image_read}};
 pub use pixels::{Cache as PixelCache, paint_still, stay, swap};
 use extent::Extent;
 use soft::{Soft, decoded, reduced};
@@ -1783,6 +1783,12 @@ pub mod tests {
 
     pub fn kept(id: u32) -> Option<(u32, u32)> {
         STORE.with_borrow(|s| s.items[id as usize - 1].pixels.as_ref().map(|pixels| (pixels.width, pixels.height)))
+    }
+
+    pub fn prepared(id: u32) -> Vec<(u32, ImageId)> {
+        let mut prepared = STORE.with_borrow(|s| s.items[id as usize - 1].prepared.iter().map(|(&tint, image)| (tint, image.id)).collect::<Vec<_>>());
+        prepared.sort_unstable_by_key(|(tint, _)| *tint);
+        prepared
     }
 
     pub fn is_reading(id: u32) -> bool {

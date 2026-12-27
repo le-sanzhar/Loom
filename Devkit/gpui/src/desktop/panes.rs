@@ -407,6 +407,7 @@ mod tests {
         static GOT: RefCell<Vec<Got>> = RefCell::default();
         static ASKS: Cell<Option<u32>> = const { Cell::new(None) };
         static STEPS: Cell<bool> = const { Cell::new(false) };
+        static PAINT: RefCell<Option<Box<dyn Fn(u32)>>> = const { RefCell::new(None) };
     }
 
     fn got(value: Got) {
@@ -415,6 +416,7 @@ mod tests {
 
     extern "C" fn frame(width: f32, _: f32, _: f32, _: f64) {
         got(Got::Frame(current(), width));
+        PAINT.with_borrow(|paint| paint.iter().for_each(|paint| paint(current())));
         if STEPS.get() {
             window::loom_host_redraw();
             window::loom_host_drawing();
@@ -475,6 +477,7 @@ mod tests {
         test(&mut cx, first, second);
         drop(cx);
         HOOKS.set(None);
+        PAINT.take();
         GOT.take();
         assert_eq!(surface::live(), 0);
         assert!(windows().is_empty() && KEPT.with_borrow(HashMap::is_empty));
@@ -639,6 +642,60 @@ mod tests {
             assert!(is_reading(id));
             wait_until(|| !is_reading(id));
             assert_eq!(kept(id), Some((100, 75)));
+            media::reset();
+        });
+    }
+
+    const RED: u32 = 0xff0000ff;
+
+    fn picture() -> u32 {
+        media::loom_image_from((&[255u8; 4][..]).into(), 1)
+    }
+
+    fn image(id: u32, tint: u32) {
+        assert!(media::loom_image_paint(id, 0., 0., 0., 20., 20., 0., 0., 20., 20., 0., 0., 0., 0., tint, 1., 1.));
+    }
+
+    fn paints(paint: impl Fn(u32) + 'static) {
+        PAINT.set(Some(Box::new(paint)));
+    }
+
+    #[test]
+    fn a_frame_of_one_window_keeps_the_pictures_of_the_other() {
+        two(|cx, first, second| {
+            let ids = [picture(), picture()];
+            paints(move |pane| image(ids[pane as usize], RED));
+            let held = |cx: &mut TestAppContext| {
+                draw(cx, first);
+                draw(cx, second);
+                ids.map(media::tests::prepared)
+            };
+            let pictures = held(cx);
+            assert_eq!(pictures.each_ref().map(Vec::len), [1, 1]);
+            for _ in 0..4 {
+                assert_eq!(held(cx), pictures);
+            }
+            media::reset();
+        });
+    }
+
+    #[test]
+    fn a_frame_of_one_window_keeps_the_background_of_the_other() {
+        two(|cx, first, second| {
+            let id = picture();
+            paints(move |pane| {
+                if pane == 0 {
+                    assert!(media::loom_pattern_paint(id, 1, false, 0., 0., 20., 20., 0., 0., 4., 4., 1, 0., 0., 0., 0., 1.));
+                }
+            });
+            draw(cx, first);
+            let texture = media::texture_id(id);
+            assert!(texture.is_some());
+            for _ in 0..4 {
+                draw(cx, second);
+                draw(cx, first);
+                assert_eq!(media::texture_id(id), texture);
+            }
             media::reset();
         });
     }
