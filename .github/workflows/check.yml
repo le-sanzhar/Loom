@@ -1,0 +1,29 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never }
+jobs:
+  linux:
+    name: rust charts linux
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 256da9a5e1a0883c41b39aa967086589242c90f2, persist-credentials: false }
+      - run: apt-get update -q > /dev/null; apt-get install -y rustup curl python3 zlib1g-dev gcc libc6-dev > /dev/null; rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+      - run: cd rust; cargo test --release --locked -p loom-charts 2>&1 | grep -E "Running|test result|FAILED|panicked|^error"
+      - if: always()
+        run: cd rust; cargo test --release --locked -p loom-bridge 2>&1 | grep -E "Running|test result|FAILED|panicked|^error"
+  windows:
+    name: rust charts windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 256da9a5e1a0883c41b39aa967086589242c90f2, persist-credentials: false }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+      - run: cd rust; cargo test --release --locked -p loom-charts 2>&1 | grep -E "Running|test result|FAILED|panicked|^error"
+      - if: always()
+        run: cd rust; cargo test --release --locked -p loom-bridge 2>&1 | grep -E "Running|test result|FAILED|panicked|^error"
