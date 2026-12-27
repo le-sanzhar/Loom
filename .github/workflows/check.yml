@@ -1,0 +1,95 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, RUST_MIN_STACK: '16777216', RUST_BACKTRACE: '1', CHANGE: 26a16beabc77338ff0f6cd5f74ddc291ab50b727, BASE: df135c6bf1614d4379f1bd3acf028e43068be8ed }
+jobs:
+  rust:
+    name: ${{ matrix.os }} ${{ matrix.side }} ${{ matrix.mode }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-2025, ubuntu-24.04], side: [change, base], mode: [debug, release] }
+    env: { OS: "${{ matrix.os }}", SIDE: "${{ matrix.side }}", MODE: "${{ matrix.mode }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.side == 'change' && env.CHANGE || env.BASE }}", persist-credentials: false }
+      - run: |
+          rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+          rustc -vV; git log -1 --format='%H %s'
+          cat > "$RUNNER_TEMP/tests.sh" <<'END'
+          package=$1; names="$RUNNER_TEMP/names-$OS-$SIDE-$MODE-$package.txt"
+          flags=(--locked -p "$package"); [ "$MODE" != release ] || flags+=(--release)
+          for n in 1 2 3 4; do
+            code=0; cargo test "${flags[@]}" --no-fail-fast > all.txt 2>&1 || code=$?
+            grep -aq "being used by another process" all.txt || break
+            echo "Windows held a file, once more"; sleep 5
+          done
+          grep -aE "^test result|FAILED|^error" all.txt || true
+          echo "=== reasons"; grep -aE -A12 "panicked at|overflowed its stack|exit code: 0xc|signal: |Caused by|^error" all.txt | cut -c1-400 | head -150 || true
+          grep -aoE "^test .* \.\.\. (ok|FAILED|ignored)" all.txt | sort > "$names" || true
+          if grep -aqE "could not compile|exit code: 0xc|signal: |overflowed its stack" all.txt; then echo "BROKEN: a program did not build or did not run to its end" >> "$names"; fi
+          echo "exit=$code $package $MODE $SIDE: $(grep -c ' ok$' "$names" || true) ok, $(grep -c ' FAILED$' "$names" || true) failed"
+          END
+      - name: loom-runtime
+        working-directory: rust
+        run: bash "$RUNNER_TEMP/tests.sh" loom-runtime
+      - name: loom-bridge
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: bash "$RUNNER_TEMP/tests.sh" loom-bridge
+      - name: loom-render
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: bash "$RUNNER_TEMP/tests.sh" loom-render
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: "names-${{ matrix.os }}-${{ matrix.side }}-${{ matrix.mode }}", path: "${{ runner.temp }}/names-*.txt" }
+
+  before_and_after:
+    name: the new tests without the change, the table and the broken copies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.CHANGE }}", persist-credentials: false, path: change }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.BASE }}", persist-credentials: false, path: base }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+      - name: the new tests without the change have to fail
+        run: |
+          cp change/rust/runtime/tests/{hidden_focus,access}.rs base/rust/runtime/tests/; cd base/rust; code=0
+          cargo test --locked -p loom-runtime --test hidden_focus --test access --no-fail-fast > out.txt 2>&1 || code=$?
+          grep -E "^test |left:|right:|^error" out.txt; [ $code = 101 ] && grep -q "^test .* FAILED" out.txt
+      - name: the table
+        run: |
+          for side in base change; do for k in "hidden_focus table" "access reader"; do set -- $k; t=$side/rust/runtime/tests
+            cat change/rust/runtime/tests/$1.rs checks/$2-tail.rs > $t/table.rs
+            (cd $side/rust; cargo test --locked -p loom-runtime --test table table -- --nocapture 2>&1 | grep -aoE "TABLE.*|^error.*" | sed "s/^/$side /"); rm $t/table.rs
+          done; done
+      - name: the tests notice a broken copy
+        working-directory: change/rust
+        run: bash --noprofile --norc ../../checks/breaks.sh
+
+  compare:
+    needs: [rust]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: all, merge-multiple: true }
+      - run: |
+          cd all; bad=0
+          for o in windows-2025 ubuntu-24.04; do for p in loom-runtime loom-bridge loom-render; do for m in debug release; do
+            b=names-$o-base-$m-$p.txt; c=names-$o-change-$m-$p.txt
+            [ -s $b ] && [ -s $c ] || { echo "== $o $p $m: one side is missing"; bad=1; continue; }
+            echo "== $o $p $m: $(grep -c ' ok$' $b) ok before, $(grep -c ' ok$' $c) ok after"
+            echo "failed before:"; { grep -E ' FAILED$|^BROKEN' $b || true; } | sort | tee b.txt
+            echo "failed after:"; { grep -E ' FAILED$|^BROKEN' $c || true; } | sort | tee c.txt
+            echo "different on the two sides:"; diff $b $c || true
+            [ -z "$(comm -23 c.txt b.txt)" ] || { echo "FAILS ONLY WITH THE CHANGE:"; comm -23 c.txt b.txt; bad=1; }
+          done; done; done
+          exit $bad
