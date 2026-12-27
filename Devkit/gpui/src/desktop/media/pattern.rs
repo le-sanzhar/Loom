@@ -1,5 +1,6 @@
 use super::super::{
     blend::{Blend, Pattern},
+    panes::Showing,
     stage::{self, corners, rect},
     turn::next_id,
 };
@@ -15,7 +16,7 @@ pub(super) struct Texture {
     tick: i64,
     id: u64,
     image: Rc<EffectImage>,
-    painted: bool,
+    painted: Showing,
 }
 
 fn upload(pixels: &Pixmap) -> Option<Rc<EffectImage>> {
@@ -32,15 +33,15 @@ impl Media {
         let tick = self.tick;
         if self.texture.as_ref().is_none_or(|texture| texture.tick != tick) {
             let image = upload(self.pixels.as_ref()?)?;
-            self.texture = Some(Texture { tick, id: next_id(), image, painted: false });
+            self.texture = Some(Texture { tick, id: next_id(), image, painted: Showing::default() });
         }
         let texture = self.texture.as_mut()?;
-        texture.painted = true;
+        texture.painted.show();
         Some(Rc::clone(&texture.image))
     }
 
     pub(super) fn retire_texture(&mut self) {
-        if self.texture.as_mut().is_some_and(|texture| !std::mem::take(&mut texture.painted)) {
+        if self.texture.as_mut().is_some_and(|texture| !texture.painted.sweep()) {
             self.texture = None;
         }
     }
@@ -87,7 +88,7 @@ pub fn loom_pattern_paint(
         let media = &mut s.items[index as usize];
         media.ask(u32::MAX);
         media.read_larger(s.generation, index, u32::MAX);
-        media.painted = true;
+        media.painted.show();
         media.idle = 0;
         let picture = media.texture()?;
         Some((media.texture.as_ref()?.id, picture))
