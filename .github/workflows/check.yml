@@ -1,0 +1,34 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, RUST_MIN_STACK: '16777216', RUST_BACKTRACE: '0', BASE: df135c6bf1614d4379f1bd3acf028e43068be8ed, REPAIR: af3bd481c37cbe598feece9143d63f98a56c7a41 }
+jobs:
+  compare:
+    name: ${{ matrix.os }}, ${{ matrix.side }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, windows-2025], side: [before, after] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/Loom, ref: "${{ matrix.side == 'before' && env.BASE || env.REPAIR }}", persist-credentials: false, path: loom }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+      - run: |
+          cp -R checks/files/. loom/; cd loom/rust; code=0
+          cargo test --locked -p loom-runtime --test focus_keys > out.txt 2>&1 || code=$?
+          grep -vE "Compiling|Download" out.txt; grep -B1 "^  Swift" out.txt | grep -v "^  Swift\|^--" | sort | uniq -c || true
+          echo "exit=$code ${{ matrix.os }} ${{ matrix.side }}"; [ $code = ${{ matrix.side == 'before' && 101 || 0 }} ] && grep -q "^test the_focus_moves" out.txt
+
+  breaks:
+    name: the test notices a broken copy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/Loom, ref: "${{ env.REPAIR }}", persist-credentials: false, path: loom }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+      - run: cp -R checks/files/. loom/; cd loom/rust; bash --noprofile --norc ../../checks/breaks.sh
