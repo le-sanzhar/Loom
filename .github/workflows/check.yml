@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: 74f5e67b5b2ff1c063ee699a6238725b9f05e15f, persist-credentials: false }
-      - run: apt-get update -q > /dev/null; apt-get install -y rustup curl python3 zlib1g-dev > /dev/null; rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+      - run: apt-get update -q > /dev/null; apt-get install -y rustup curl python3 zlib1g-dev gcc libc6-dev > /dev/null; rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
       - run: cd rust; cargo test --release --locked -p loom-charts -p loom-bridge 2>&1 | grep -E "test result|FAILED|panicked|^error"
       - run: cargo fetch --locked --manifest-path rust/Cargo.toml; python3 rust/charts/compare.py "$RUNNER_TEMP/compare" --charts 6000 2>&1 | tail -3
       - run: swift --version; bash Scripts/build-rust.sh
