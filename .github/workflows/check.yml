@@ -1,0 +1,78 @@
+name: film window at the edges of the screen
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { SWIFT_BACKTRACE: enable=no, CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_TERM_COLOR: never, WAITS: the_window_opens_on_the_platform_that_was_prepared_when_the_host_attended, NEW: only_a_window_without_a_border_is_not_maximized_by_the_system }
+
+# The file "commits" names the code: "before" is today's main with the new test, "change" is the branch merged with the same main
+jobs:
+  names:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs: { change: '${{ steps.read.outputs.change }}', before: '${{ steps.read.outputs.before }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: read
+        run: cat commits | tee -a "$GITHUB_OUTPUT"
+
+  rust:
+    needs: names
+    name: rust ${{ matrix.side }}
+    runs-on: windows-2025
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { side: [change, before] } }
+    env: { NAME: 'rust-${{ matrix.side }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.names.outputs[matrix.side] }}', persist-credentials: false, path: loom }
+      - name: the new test by itself, five times
+        working-directory: loom/Devkit/gpui
+        run: |
+          cargo test --release --locked --lib --features capture --no-run
+          good=0; for i in 1 2 3 4 5; do timeout -k 20 5m cargo test --release --locked --lib --features capture -- "$NEW" > one.txt 2>&1 && grep -aq "1 passed" one.txt && good=$((good + 1)); done
+          grep -aE "panicked|left:|right:|^test " one.txt || true; echo "### ${{ matrix.side }}: the new test passed $good of 5" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ $good = ${{ matrix.side != 'before' && 5 || 0 }} ]
+      - name: all Rust tests, without the one that may wait forever
+        if: ${{ !cancelled() }}
+        working-directory: loom/Devkit/gpui
+        run: |
+          code=0; timeout -k 20 60m cargo test --release --locked --lib --features capture -- --skip "$WAITS" > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with: { name: '${{ env.NAME }}', path: names, if-no-files-found: ignore }
+
+  mouse:
+    needs: names
+    name: mouse ${{ matrix.side }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { side: [change, before] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.names.outputs[matrix.side] }}', persist-credentials: false, path: loom }
+      - run: rm -rf loom/Devkit/desktop/Tests/ime/hosted/*; cp checks/film.swift loom/Devkit/desktop/Tests/ime/hosted/main.swift
+      - uses: ./loom/.github/actions/setup-ffmpeg
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with: { swift-version: swift-6.4.4-release, swift-build: 6.4.4-RELEASE }
+      - name: library of the host
+        working-directory: loom/Devkit/gpui
+        run: |
+          cargo rustc --release --locked --lib --crate-type cdylib --features capture
+          cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib
+      - name: the program
+        working-directory: loom/Devkit/desktop
+        run: |
+          export LOOM_HOST_LIBRARY="$(pwd -W)/../gpui/target/release"
+          bash "$GITHUB_WORKSPACE/checks/build.sh" --product HostedEditorInput -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+          b=$(swift build --product HostedEditorInput --show-bin-path); cp ../gpui/target/release/loom_gpui.dll "$b/"; echo "PROGRAM=$(cygpath -w "$b")\\HostedEditorInput.exe" >> "$GITHUB_ENV"
+      - name: the film and the ordinary window at the edges
+        timeout-minutes: 10
+        run: python -B checks/edges.py "$PROGRAM" ${{ matrix.side }}
+      - if: ${{ !cancelled() }}
+        run: tail -5 program.txt || true
