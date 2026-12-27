@@ -1,0 +1,140 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { SWIFT_BACKTRACE: enable=no, CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_TERM_COLOR: never, WAITS: the_window_opens_on_the_platform_that_was_prepared_when_the_host_attended }
+
+# The file "commits" names the code: "before" is the way of main with the new tests, "change" is the branch.
+jobs:
+  names:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs: { change: '${{ steps.read.outputs.change }}', before: '${{ steps.read.outputs.before }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: read
+        run: cat commits | tee -a "$GITHUB_OUTPUT"
+
+  linux:
+    needs: names
+    name: linux desktop ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    timeout-minutes: 150
+    strategy: { fail-fast: false, matrix: { side: [change, before] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.names.outputs[matrix.side] }}', persist-credentials: false, path: loom }
+      - name: the libraries of the host
+        run: apt-get update -q > /dev/null; apt-get install -y ffmpeg rustup curl fonts-dejavu-core libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config > /dev/null
+      - name: library of the host
+        working-directory: loom/Devkit/gpui
+        run: |
+          rustup toolchain install
+          cargo rustc --release --locked --lib --features capture --crate-type cdylib -- -C "link-arg=-Wl,-soname,libloom_gpui.so"
+          for v in LOOM_HOST_LIBRARY LD_LIBRARY_PATH LIBRARY_PATH; do echo "$v=$PWD/target/release" >> "$GITHUB_ENV"; done
+      - name: build the tests
+        working-directory: loom/Devkit/desktop
+        run: swift --version; swift build --build-tests -debug-info-format none
+      - name: all tests
+        working-directory: loom/Devkit/desktop
+        run: |
+          code=0; timeout -k 20 80m swift test --skip-build -debug-info-format none > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          bash "$GITHUB_WORKSPACE/checks/count.sh" linux-desktop-${{ matrix.side }} "$RUNNER_TEMP/raw.txt" $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with: { name: 'linux-desktop-${{ matrix.side }}', path: names, if-no-files-found: ignore }
+
+  windows:
+    needs: names
+    name: windows ${{ matrix.what }} ${{ matrix.side }}
+    runs-on: windows-2025
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: desktop, side: change }
+          - { what: desktop, side: before }
+          - { what: rust, side: change }
+          - { what: rust, side: before }
+          - { what: mouse, side: change }
+    env: { NAME: 'windows-${{ matrix.what }}-${{ matrix.side }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.names.outputs[matrix.side] }}', persist-credentials: false, path: loom }
+      - name: is there a live desktop, does input reach a window
+        if: matrix.what == 'mouse'
+        shell: pwsh
+        run: ./checks/desktop.ps1
+      - name: both ways in one build, only for the mouse
+        if: matrix.what == 'mouse'
+        working-directory: loom
+        run: git apply --ignore-whitespace --whitespace=nowarn ../checks/probe.patch; git status --short
+      - if: matrix.what != 'rust'
+        uses: ./loom/.github/actions/setup-ffmpeg
+      - if: matrix.what != 'rust'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with: { swift-version: swift-6.4.4-release, swift-build: 6.4.4-RELEASE }
+      - name: all Rust tests, without the one that may wait forever
+        if: matrix.what == 'rust'
+        working-directory: loom/Devkit/gpui
+        run: |
+          cargo test --release --locked --lib --features capture --no-run
+          code=0; timeout -k 20 60m cargo test --release --locked --lib --features capture -- --skip "$WAITS" > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
+      - name: the test that waits for a frame without a limit, 5 minutes
+        if: ${{ !cancelled() && matrix.what == 'rust' }}
+        working-directory: loom/Devkit/gpui
+        run: |
+          code=0; timeout -k 20 5m cargo test --release --locked --lib --features capture -- "$WAITS" > "$RUNNER_TEMP/one.txt" 2>&1 || code=$?
+          tail -8 "$RUNNER_TEMP/one.txt"; echo "### $WAITS: exit $code$([ $code != 124 ] || echo ', no end in 5 minutes')" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: library of the host
+        if: matrix.what != 'rust'
+        working-directory: loom/Devkit/gpui
+        run: |
+          cargo rustc --release --locked --lib --crate-type cdylib --features capture
+          cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib
+      - name: build the tests
+        if: matrix.what != 'rust'
+        working-directory: loom/Devkit/desktop
+        run: |
+          swift --version; here=$(pwd -W); export LOOM_HOST_LIBRARY="$here/../gpui/target/release" MSYS2_ARG_CONV_EXCL="/STACK:;/MANIFEST:;/MANIFESTINPUT:"
+          swift build --build-tests -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xlinker /STACK:8388608 -Xlinker /MANIFEST:EMBED -Xlinker "/MANIFESTINPUT:$here/windows/Tests.manifest"
+      - name: all tests
+        if: matrix.what == 'desktop'
+        working-directory: loom/Devkit/desktop
+        run: |
+          code=0; timeout -k 20 100m bash windows/test.sh --skip-build -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
+      - name: the drag and the release of the button
+        if: matrix.what == 'mouse'
+        working-directory: loom/Devkit/desktop
+        run: |
+          mkdir -p /d/tgw/log "$GITHUB_WORKSPACE/names"
+          for t in testARealButtonEndsTheMove testBlocksAndTimersGoOnWhileTheWindowMoves testATimerAloneGoesOnWhileTheWindowMoves; do
+            code=0; LOOM_PROBE=1 LOOM_LIMIT=1200 timeout -k 20 22m bash windows/test.sh --skip-build -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter "DragPresentedWindowsTests/$t" > "$GITHUB_WORKSPACE/names/$t.txt" 2>&1 || code=$?
+            { echo "### $t: exit $code"; echo '```'; grep -aE "DRAG |error:|skipped|Executed" "$GITHUB_WORKSPACE/names/$t.txt" | cut -c1-900 | head -60; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with: { name: '${{ env.NAME }}', path: names, if-no-files-found: ignore }
+
+  compare:
+    needs: [linux, windows]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: all, merge-multiple: true }
+      - run: |
+          cd all; for n in linux-desktop windows-desktop windows-rust; do
+          { echo "### $n"; echo '```'; if [ -e $n-change.failed ] && [ -e $n-before.failed ]; then
+          echo "failed only with the change:"; comm -23 $n-change.failed $n-before.failed; echo "failed only before:"; comm -13 $n-change.failed $n-before.failed; echo "failed on both sides:"; comm -12 $n-change.failed $n-before.failed; echo "began only on one side:"; comm -3 $n-change.started $n-before.started
+          else echo "one side is missing"; fi; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"; done
