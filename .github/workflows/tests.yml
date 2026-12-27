@@ -1,0 +1,75 @@
+name: tests on Windows
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { SWIFT_BACKTRACE: enable=no, CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_TERM_COLOR: never, WAITS: the_window_opens_on_the_platform_that_was_prepared_when_the_host_attended }
+
+# The file "commits" names the code: "before" is the way of main with the new tests, "change" is the branch.
+jobs:
+  names:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs: { change: '${{ steps.read.outputs.change }}', before: '${{ steps.read.outputs.before }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: read
+        run: cat commits | tee -a "$GITHUB_OUTPUT"
+
+  windows:
+    needs: names
+    name: windows ${{ matrix.what }} ${{ matrix.side }}
+    runs-on: windows-2025
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: desktop, side: change }
+          - { what: desktop, side: before }
+    env: { NAME: 'windows-${{ matrix.what }}-${{ matrix.side }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.names.outputs[matrix.side] }}', persist-credentials: false, path: loom }
+      - if: matrix.what != 'rust'
+        uses: ./loom/.github/actions/setup-ffmpeg
+      - if: matrix.what != 'rust'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with: { swift-version: swift-6.4.4-release, swift-build: 6.4.4-RELEASE }
+      - name: library of the host
+        if: matrix.what != 'rust'
+        working-directory: loom/Devkit/gpui
+        run: |
+          cargo rustc --release --locked --lib --crate-type cdylib --features capture
+          cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib
+      - name: build the tests
+        if: matrix.what != 'rust'
+        working-directory: loom/Devkit/desktop
+        run: |
+          swift --version; here=$(pwd -W); export LOOM_HOST_LIBRARY="$here/../gpui/target/release" MSYS2_ARG_CONV_EXCL="/STACK:;/MANIFEST:;/MANIFESTINPUT:"
+          bash "$GITHUB_WORKSPACE/checks/build.sh" --build-tests -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xlinker /STACK:8388608 -Xlinker /MANIFEST:EMBED -Xlinker "/MANIFESTINPUT:$here/windows/Tests.manifest"
+      - name: all tests
+        if: matrix.what == 'desktop'
+        working-directory: loom/Devkit/desktop
+        run: |
+          code=0; timeout -k 20 100m bash windows/test.sh --skip-build -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with: { name: '${{ env.NAME }}', path: names, if-no-files-found: ignore }
+
+  compare:
+    needs: [windows]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: all, merge-multiple: true }
+      - run: |
+          cd all; for n in windows-desktop; do
+          { echo "### $n"; echo '```'; if [ -e $n-change.failed ] && [ -e $n-before.failed ]; then
+          echo "failed only with the change:"; comm -23 $n-change.failed $n-before.failed; echo "failed only before:"; comm -13 $n-change.failed $n-before.failed; echo "failed on both sides:"; comm -12 $n-change.failed $n-before.failed; echo "began only on one side:"; comm -3 $n-change.started $n-before.started
+          else echo "one side is missing"; fi; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"; done
