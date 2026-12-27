@@ -60,7 +60,7 @@ final class WindowsKeyMessageTests: XCTestCase {
 
     func testTheRunLoopTakesNoMessageThatComesDuringItsTurn() {
         for kind in [WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCLBUTTONDOWN, WM_KEYDOWN, WM_CHAR].map({ UINT($0) }) {
-            for turn in [loom_host_run_main_queue, {}] {
+            for turn in [Desktop.runMainQueue, {}] {
                 var message = MSG(), came = false
                 RunLoop.main.perform { came = PostMessageW(self.window, kind, 1, 0) }
                 RunLoopAlarm.attend(turn)
@@ -74,7 +74,7 @@ final class WindowsKeyMessageTests: XCTestCase {
         var message = MSG()
         for kind in (WM_USER ... WM_USER + 10).map({ UINT($0) }) {
             PostMessageW(window, kind, 1, 0)
-            RunLoopAlarm.attend(loom_host_run_main_queue)
+            RunLoopAlarm.attend(Desktop.runMainQueue)
             let stays = PeekMessageW(&message, window, kind, kind, UINT(PM_REMOVE))
             XCTAssertEqual(stays, kind >= UINT(WM_USER + 8), "\(kind)")
             XCTAssertTrue(!stays || rung.wait(timeout: .now() + 5) == .success, "\(kind)")
