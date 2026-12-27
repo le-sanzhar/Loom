@@ -1,0 +1,72 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, RUST_MIN_STACK: '16777216', RUST_BACKTRACE: '0', SWIFT_BACKTRACE: enable=no, BASE: 89e062719729ae0be3a67395e36f934b873bb572, REPAIR: 35310301a2a8195e61d8a486d9d56184c923ee2c }
+jobs:
+  rust:
+    name: the Rust side without a recording
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/Loom, ref: "${{ env.BASE }}", persist-credentials: false, path: loom }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+      - run: |
+          cp -R checks/files/. loom/; cd loom/rust; code=0
+          cargo test --locked -p loom-runtime --test focus_keys > out.txt 2>&1 || code=$?
+          grep -E -A12 "^(error|warning: unused)" out.txt || true; grep -E "steps differ|^test " out.txt; grep "^  Rust" out.txt; [ $code = 101 ]
+
+  mac:
+    name: record on a Mac, ${{ matrix.suite }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { suite: [alone, whole] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { repository: TelegramMessenger/Loom, ref: "${{ env.BASE }}", persist-credentials: false, path: loom }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.REPAIR }}", persist-credentials: false, path: repair }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; sw_vers; swift --version
+      - run: |
+          cp -R checks/files/. loom/; cd loom; bash Scripts/build-rust.sh 2>&1 | tail -3
+          # Xcode 26 does not build the oldest macOS target of the package, so it is raised here only
+          sed -i '' 's/.macOS(.v10_13)/.macOS(.v12)/' Package.swift
+          echo 'package.targets.removeAll { $0.type == .test && $0.name != "LoomUITests" }' >> Package.swift
+          if [ "${{ matrix.suite }}" = alone ]; then
+            cp ../checks/Base.swift Tests/LoomUITests/
+            echo 'if let tests = package.targets.first(where: { $0.name == "LoomUITests" }) { (tests.sources, tests.dependencies) = (["Base.swift", "FocusRecordingTests.swift"], ["LoomCore", "LoomCompiler", "LoomUI"]) }' >> Package.swift
+          fi
+      - name: build
+        working-directory: loom
+        run: code=0; swift build --build-tests -Xswiftc -gnone > build.txt 2>&1 || code=$?; grep -E "error:" build.txt | sort -u | head -40 || true; tail -5 build.txt; exit $code
+      - name: record
+        working-directory: loom
+        run: |
+          LOOM_RECORD=1 swift test --skip-build --filter FocusRecordingTests 2>&1 | grep -E "error:|Executed|failed|Fatal|crash" || true
+          echo "=== recording"; cat rust/runtime/tests/fixtures/focus-keys.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: "recording-${{ matrix.suite }}", path: loom/rust/runtime/tests/fixtures/focus-keys.txt }
+      - name: Swift repeats the recording, and notices a changed one
+        working-directory: loom
+        run: |
+          file=rust/runtime/tests/fixtures/focus-keys.txt; cp $file kept.txt
+          for n in 1 2 3; do swift test --skip-build --filter FocusRecordingTests > out.txt 2>&1 || { grep "error:" out.txt | head -20; exit 1; }; grep Executed out.txt | tail -1; done
+          sed -i '' '3s/| accept |/| own |/' $file; if cmp -s $file kept.txt; then exit 1; fi
+          if swift test --skip-build --filter FocusRecordingTests > out.txt 2>&1; then echo "a changed recording passed"; exit 1; fi
+          grep "error:" out.txt | head -3; cp kept.txt $file
+      - name: Rust without the repair and with it
+        run: |
+          for side in loom repair; do
+            [ $side = loom ] || cp loom/rust/runtime/tests/focus_keys.rs repair/rust/runtime/tests/
+            cp loom/rust/runtime/tests/fixtures/focus-keys.txt $side/rust/runtime/tests/fixtures/ 2>/dev/null || true
+            echo "=== $side"; (cd $side/rust; cargo test --locked -p loom-runtime --test focus_keys 2>&1 | grep -vE "Compiling|Download" ) || true
+          done
+      - name: the other focus tests of the suite
+        if: matrix.suite == 'whole'
+        working-directory: loom
+        run: swift test --skip-build --filter 'FocusRecordingTests|KeyRoutingTests|FocusableOptOutTests|PagerTests' 2>&1 | grep -E "error:|Executed"
