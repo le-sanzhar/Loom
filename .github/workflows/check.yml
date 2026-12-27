@@ -2,29 +2,8 @@ name: check
 on: { push: { branches: ['checks/**'] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
-env: { CARGO_TERM_COLOR: never, SWIFT_BACKTRACE: enable=no, CARGO_PROFILE_RELEASE_LTO: 'off', LANG: C.UTF-8, CHANGE: 27f1e3ee3fc38929267e9a0dd5181b7d85064791, BASE: f06e1add8398b35a9a097f4175769bb89199620f }
+env: { CARGO_TERM_COLOR: never, SWIFT_BACKTRACE: enable=no, CARGO_PROFILE_RELEASE_LTO: 'off', LANG: C.UTF-8, CHANGE: 70fdcebd348acff89aa5f4512ae4b7cb8f3ca3f3, BASE: b0fb684997c13407f437b74f7642b2f9e51c87b7 }
 jobs:
-  rust:
-    name: rust tree ${{ matrix.side }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy: { fail-fast: false, matrix: { side: [change, base] } }
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false, path: checks }
-      - uses: actions/checkout@v4
-        with: { ref: "${{ matrix.side == 'change' && env.CHANGE || env.BASE }}", persist-credentials: false, path: loom }
-      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; cp checks/access_tree.rs loom/rust/runtime/tests/
-      - working-directory: loom/rust
-        run: |
-          set -o pipefail
-          cargo test --locked -p loom-runtime --test access_tree -- --nocapture 2>&1 | tee raw.txt | grep -E "^TREE|^test |^error"
-          { echo '```'; grep "^TREE tabs=2 " raw.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - working-directory: loom/rust
-        run: |
-          set -o pipefail
-          cargo test --locked -p loom-runtime -p loom-bridge --no-fail-fast 2>&1 | tee all.txt | grep -E "^test result|FAILED|panicked at|^error"
-
   linux:
     name: swift desktop on linux
     runs-on: ubuntu-24.04
@@ -52,20 +31,4 @@ jobs:
           code=0; ACCESS_PAGE="$GITHUB_WORKSPACE/checks/row.loom" swift test --skip-build -debug-info-format none --filter 'KeyboardFocusTests|AccessTreeTests' > raw.txt 2>&1 || code=$?
           grep -aE "TREE|Test Case|error:|Executed" raw.txt || tail -40 raw.txt
           { echo '```'; grep -aoE "TREE tabs=2 .*" raw.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          grep -aqE "testAScreenReaderHearsAndPressesTheFocusedControlInsideARow.* passed" raw.txt && exit $code
-
-  mac:
-    name: swift view on mac
-    runs-on: macos-26
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with: { ref: "${{ env.CHANGE }}", persist-credentials: false }
-      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; bash Scripts/build-rust.sh
-      # Xcode 26 doesn't build the oldest macOS target of the package, so it is raised here only
-      - run: sed -i '' 's/.macOS(.v10_13)/.macOS(.v12)/' Package.swift; git diff --stat
-      - run: swift build --build-tests 2>&1 | tail -40; exit ${PIPESTATUS[0]}
-      - run: |
-          code=0; swift test --skip-build --filter FocusableOptOutTests > raw.txt 2>&1 || code=$?
-          grep -aE "Test Case|error:|Executed" raw.txt || tail -40 raw.txt
           grep -aqE "testAScreenReaderHearsAndPressesTheFocusedControlInsideARow.* passed" raw.txt && exit $code
