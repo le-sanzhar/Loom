@@ -163,6 +163,32 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    private func openRows(_ state: [String: Value] = [:], width: CGFloat = 300, offset: CGFloat = 0) throws -> (view: LoomView, window: NSWindow, images: FakeImageSource) {
+        let source = "state rows = 200\nstate hide = true\nScrollView { List(spacing: 4) { for i in range(rows) key i { HStack { Text(\"row \\(i)\"); Text(\"words that wrap when the page is narrow \\(i)\"); Image(\"peer:\\(i)\").frame(width: 20, height: 20); Text(\"gone \\(i)\").hidden(hide) }.padding(8).fillWidth() } } }"
+        let images = FakeImageSource(), view = try loomView(source, width: width, height: 240, state: state, images: images, trust: .app), window = makeWindow(view)
+        images.ready = true
+        view.updateNow(); flush(view)
+        XCTAssertEqual(view.rustPage?.isLive, true)
+        if offset > 0 { try scroll(view, to: offset) }
+        return (view, window, images)
+    }
+
+    private func scroll(_ view: LoomView, to offset: CGFloat) throws { view.scroll(try XCTUnwrap(firstScroll(in: view.runtime.root)), toOffset: offset, animated: false); flush(view) }
+
+    func testTextsOfNewRowsAreDrawnWhileTheRestOfTheFrameIsPrepared() throws {
+        try withRustUI {
+            let (view, window, images) = try openRows(), before = LoomBitmap.live
+            defer { window.close() }
+            var drawn = 0
+            images.onLoad = {
+                TextRasterizer.shared.queue.sync(flags: .barrier) {}
+                drawn = max(drawn, LoomBitmap.live)
+            }
+            try scroll(view, to: 1600)
+            XCTAssertGreaterThan(drawn, before)
+        }
+    }
+
     func testRevealByIdLandsRustOnSameRowAsSwift() throws {
         try withRustUI {
             let source = "state messages = []\nScrollView(anchor: .bottom) { List(spacing: 4) { for m in messages key m.id { VStack { Text(m.body) }.padding(8).fillWidth().id(\"m\\(m.id)\") } } }"

@@ -20,12 +20,14 @@ final class FakeImageSource: LoomImageSource {
     var loads: [Load] = []
     var cancelled: [String] = []
     var live = 0
+    var onLoad = {}
 
     func handles(_ name: String) -> Bool { name.hasPrefix("peer:") }
 
     func hasReadyImage(_ name: String, size: CGSize, scale: CGFloat, options: LoomImageOptions) -> Bool { ready }
 
     func loadImage(_ name: String, size: CGSize, scale: CGFloat, update: @escaping (CGImage?, Bool) -> Void) -> LoomImageRequest? {
+        onLoad()
         loads.append(Load(name: name, size: size, scale: scale, update: update))
         live += 1
         shown.append(LoomImageLoad.shownImage)
