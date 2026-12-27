@@ -1,0 +1,42 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, RUST_MIN_STACK: '16777216', CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0', CHANGE: c007d4b3856dc1f78ecf21051cc59e496fe755c9, BASE: 08c73fd22e2d666ff8fd9e484f55ec50e62da49f, FLAGS: '--locked --lib --features capture' }
+jobs:
+  before_and_after:
+    name: price
+    runs-on: ubuntu-24.04
+    container: rust:1.100.0
+    timeout-minutes: 40
+    steps:
+      - run: apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -yq clang cmake pkg-config libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev fonts-noto-color-emoji fonts-dejavu-core mesa-vulkan-drivers dbus python3 valgrind
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.CHANGE }}", persist-credentials: false, path: change }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.BASE }}", persist-credentials: false, path: base }
+      - name: instructions with one window
+        run: |
+          top=$PWD; mkdir work; export CARGO_TARGET_DIR=$top/target CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+          for side in base change plain; do
+            from=$side; if [ $side = plain ]; then from=change; fi
+            rm -rf work; cp -r $from work; cat checks/price-tail.rs >> work/Devkit/gpui/src/desktop/media.rs; cd work/Devkit/gpui
+            if [ $side = plain ]; then sed -i '/^    #\[inline\]$/d; /^    #\[cold\]$/d' src/desktop/panes.rs; fi
+            find src -name '*.rs' -exec touch {} +
+            cargo test $FLAGS --release --no-run > build.txt 2>&1 || { tail -30 build.txt; exit 1; }
+            program=$(sed -n 's/.*Executable.*(\(.*\))/\1/p' build.txt | tail -1); cp "$program" $top/program-$side
+            for way in 0 1 2 3 4 5 6 7; do for frames in 500 1500; do
+              PRICE_WAY=$way PRICE_FRAMES=$frames valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=$top/$side-$way-$frames.cg $top/program-$side --exact desktop::media::price::price_of_one_window > run.txt 2>&1 || { cat run.txt; exit 1; }
+              grep -q "1 passed" run.txt || { cat run.txt; exit 1; }
+              echo "PRICE $side way=$way frames=$frames $(sed -n 's/.*I *refs: *//p' run.txt | tr -d ,)"
+            done; done; cd $top
+          done | tee price.txt
+          python3 checks/price.py price.txt
+      - name: where the instructions go
+        if: ${{ !cancelled() }}
+        run: |
+          for way in 2 4 5 3; do for side in base change; do
+            echo "=== way=$way $side"; cg_annotate --annotate=no --threshold=0.5 $side-$way-1500.cg | cut -c1-200 | head -110 || true
+          done; done
