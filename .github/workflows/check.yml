@@ -1,0 +1,51 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, SWIFT_BACKTRACE: enable=no }
+jobs:
+  rust:
+    name: rust ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, windows-2025] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: b0bf074b28c8bbed5e9c79881b86c8b026e170f0, persist-credentials: false }
+      - run: rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0; rustc --version
+      - name: cargo test
+        working-directory: rust
+        run: |
+          code=0; cargo test --release --locked -p loom-bridge -p loom-terrain-particles > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          grep -E '^error|FAILED|panicked|^test result|Running|numbers' "$RUNNER_TEMP/raw.txt" | cut -c1-300 | tee -a "$GITHUB_STEP_SUMMARY" || true
+          [ $code = 0 ] || tail -60 "$RUNNER_TEMP/raw.txt"; exit $code
+  swift_linux:
+    name: swift linux
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: b0bf074b28c8bbed5e9c79881b86c8b026e170f0, persist-credentials: false }
+      - run: apt-get update -q > /dev/null; apt-get install -y rustup curl zlib1g-dev > /dev/null; rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - run: swift --version; bash scripts/build-rust.sh
+      - run: swift build --build-tests -debug-info-format none 2>&1 | tail -40
+      - run: swift test --skip-build -debug-info-format none --filter LoomBridgeTests 2>&1 | grep -vE "^Test (Case|Suite).*(started|passed)" | tail -40
+  swift_windows:
+    name: swift windows
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with: { ref: b0bf074b28c8bbed5e9c79881b86c8b026e170f0, persist-credentials: false }
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with: { swift-version: swift-6.4.4-release, swift-build: 6.4.4-RELEASE }
+      - run: rustup toolchain install 1.100.0 --profile minimal; rustup default 1.100.0
+      - shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-rust.ps1; exit $LASTEXITCODE
+      - run: |
+          export MSYS2_ARG_CONV_EXCL=/STACK:
+          O=(-debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xlinker /STACK:8388608)
+          swift --version; swift build --build-tests "${O[@]}" 2>&1 | tail -40
+          swift test --skip-build "${O[@]}" --filter LoomBridgeTests 2>&1 | grep -vE "^Test (Case|Suite).*(started|passed)" | tail -40
