@@ -1,0 +1,56 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, RUST_BACKTRACE: '1', CHANGE: 27f1e3ee3fc38929267e9a0dd5181b7d85064791, BASE: f06e1add8398b35a9a097f4175769bb89199620f }
+jobs:
+  rust:
+    name: rust ${{ matrix.side }} ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { side: [change, base], mode: [debug, release] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.side == 'change' && env.CHANGE || env.BASE }}", persist-credentials: false, path: loom }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; lscpu | grep "Model name"; ldd --version | head -1
+      - name: all tests, the failures in full
+        working-directory: loom/rust
+        run: |
+          code=0; cargo test --locked ${{ matrix.mode == 'release' && '--release' || '' }} -p loom-runtime -p loom-bridge --no-fail-fast > all.txt 2>&1 || code=$?
+          grep -aE "^test result|FAILED|^error" all.txt || true
+          echo "=== reasons"; grep -aE -A12 "panicked at|overflowed its stack|signal: |Caused by|^line [0-9]+: " all.txt | cut -c1-400 | head -150 || true
+          grep -aoE "^test .* \.\.\. (ok|FAILED|ignored)" all.txt | sort > "$RUNNER_TEMP/names-${{ matrix.side }}-${{ matrix.mode }}.txt"
+          echo "exit=$code"
+      - uses: actions/upload-artifact@v4
+        with: { name: "names-${{ matrix.side }}-${{ matrix.mode }}", path: "${{ runner.temp }}/names-*.txt" }
+      - name: the test with a later row, then the same with the wrong row on purpose
+        if: matrix.side == 'change' && matrix.mode == 'debug'
+        working-directory: loom/rust
+        run: |
+          cp "$GITHUB_WORKSPACE/checks/access.rs" runtime/tests/access.rs
+          cargo test --locked -p loom-runtime --test access 2>&1 | grep -E "^test |left:|right:|^error"
+          sed -i 's/Some(at as u32 - 1)/Some(0)/; s/above\[at - 1\]/above[0]/' runtime/src/access/mod.rs; git diff --stat -- runtime/src
+          if cargo test --locked -p loom-runtime --test access > broken.txt 2>&1; then echo "the test did not notice the wrong row"; exit 1; fi
+          grep -E "^test |left:|right:|^error" broken.txt
+
+  compare:
+    needs: [rust]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: all, merge-multiple: true }
+      - run: |
+          cd all; bad=0
+          for m in debug release; do
+            [ -s names-change-$m.txt ] && [ -s names-base-$m.txt ] || { echo "$m: one side is missing"; bad=1; continue; }
+            echo "== $m: $(grep -c ' ok$' names-base-$m.txt) ok before, $(grep -c ' ok$' names-change-$m.txt) ok after"
+            echo "failed before:"; grep ' FAILED$' names-base-$m.txt || true
+            echo "failed after:"; grep ' FAILED$' names-change-$m.txt || true
+            echo "different on the two sides:"; diff names-base-$m.txt names-change-$m.txt || true
+          done
+          exit $bad
