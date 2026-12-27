@@ -1,0 +1,68 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, RUST_MIN_STACK: '16777216', RUST_BACKTRACE: '1', CHANGE: 85be9ace9478d515754f88e2e0c7d362953e9459, BASE: 0f7103d8c4c846fd88d87ff8fd95e7ebb8fe62af }
+jobs:
+  rust_windows:
+    name: windows ${{ matrix.side }} ${{ matrix.mode }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: { side: [change, base], mode: [debug, release] }
+    env: { SIDE: "${{ matrix.side }}", MODE: "${{ matrix.mode }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.side == 'change' && env.CHANGE || env.BASE }}", persist-credentials: false }
+      - run: |
+          rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+          rustc -vV; git log -1 --format='%H %s'
+          cat > "$RUNNER_TEMP/tests.sh" <<'END'
+          package=$1; names="$RUNNER_TEMP/names-$SIDE-$MODE-$package.txt"
+          flags=(--locked -p "$package"); [ "$MODE" != release ] || flags+=(--release)
+          for n in 1 2 3 4; do
+            code=0; cargo test "${flags[@]}" --no-fail-fast > all.txt 2>&1 || code=$?
+            grep -aq "being used by another process" all.txt || break
+            echo "Windows held a file, once more"; sleep 5
+          done
+          grep -aE "^test result|FAILED|^error" all.txt || true
+          echo "=== reasons"; grep -aE -A12 "panicked at|overflowed its stack|exit code: 0xc|Caused by|^error" all.txt | cut -c1-400 | head -150 || true
+          grep -aoE "^test .* \.\.\. (ok|FAILED|ignored)" all.txt | sort > "$names" || true
+          if grep -aqE "could not compile|exit code: 0xc|overflowed its stack" all.txt; then echo "BROKEN: a program did not build or did not run to its end" >> "$names"; fi
+          echo "exit=$code $package $MODE $SIDE: $(grep -c ' ok$' "$names" || true) ok, $(grep -c ' FAILED$' "$names" || true) failed"
+          END
+      - name: loom-runtime
+        working-directory: rust
+        run: bash "$RUNNER_TEMP/tests.sh" loom-runtime
+      - name: loom-bridge
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: bash "$RUNNER_TEMP/tests.sh" loom-bridge
+      - name: loom-render
+        if: ${{ !cancelled() }}
+        working-directory: rust
+        run: bash "$RUNNER_TEMP/tests.sh" loom-render
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: "names-${{ matrix.side }}-${{ matrix.mode }}", path: "${{ runner.temp }}/names-*.txt" }
+
+  compare:
+    needs: [rust_windows]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: all, merge-multiple: true }
+      - run: |
+          cd all; bad=0
+          for p in loom-runtime loom-bridge loom-render; do for m in debug release; do
+            b=names-base-$m-$p.txt; c=names-change-$m-$p.txt
+            [ -s $b ] && [ -s $c ] || { echo "== $p $m: one side is missing"; bad=1; continue; }
+            echo "== $p $m: $(grep -c ' ok$' $b) ok before, $(grep -c ' ok$' $c) ok after"
+            echo "failed before:"; { grep -E ' FAILED$|^BROKEN' $b || true; } | sort | tee b.txt
+            echo "failed after:"; { grep -E ' FAILED$|^BROKEN' $c || true; } | sort | tee c.txt
+            echo "different on the two sides:"; diff $b $c || true
+            [ -z "$(comm -23 c.txt b.txt)" ] || { echo "FAILS ONLY WITH THE CHANGE:"; comm -23 c.txt b.txt; bad=1; }
+          done; done
+          exit $bad
