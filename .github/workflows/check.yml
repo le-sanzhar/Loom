@@ -1,0 +1,30 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, SWIFT_BACKTRACE: enable=no }
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: change, ref: 74f5e67b5b2ff1c063ee699a6238725b9f05e15f }
+          - { side: base, ref: 352b934c7837bc68d828ea7ca05b403dfac044e1 }
+    name: charts mac ${{ matrix.side }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}", persist-credentials: false }
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0; sw_vers; uname -m; swift --version
+      - run: bash scripts/build-rust.sh
+      # Xcode 26 doesn't build the oldest macOS target of the package, so it is raised here only
+      - run: sed -i '' 's/.macOS(.v10_13)/.macOS(.v12)/' Package.swift; git diff --stat
+      - run: swift build --build-tests 2>&1 | tail -40
+      - name: the text test that only matched the filter by its name
+        continue-on-error: true
+        run: swift test --skip-build --filter testTheGlyphRainRecipeCompilesAndStepsScrambleThenPiece 2>&1 | tail -12
+      - name: charts and the bridge
+        if: always()
+        run: swift test --skip-build --filter 'Chart|Pie|LoomBridgeTests' --skip testTheGlyphRainRecipeCompilesAndStepsScrambleThenPiece 2>&1 | grep -vE "^Test (Case|Suite).*(started|passed)" | tail -60
