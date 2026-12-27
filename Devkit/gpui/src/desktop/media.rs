@@ -791,15 +791,17 @@ fn retire_idle(store: &mut Store) {
         if media.painted.sweep() {
             media.idle = 0;
             media.used.retain_mut(|(_, used)| used.sweep());
-            store.retired.extend(
-                media
-                    .prepared
-                    .extract_if(|key, _| !media.used.iter().any(|(tint, _)| tint == key))
-                    .map(|(_, image)| image),
-            );
+            if !media.prepared.is_empty() {
+                store.retired.extend(
+                    media
+                        .prepared
+                        .extract_if(|key, _| !media.used.iter().any(|(tint, _)| tint == key))
+                        .map(|(_, image)| image),
+                );
+            }
         } else {
             media.idle = media.idle.saturating_add(1);
-            if media.idle >= crate::budget::PREPARED_IDLE_SWEEPS {
+            if media.idle >= crate::budget::PREPARED_IDLE_SWEEPS && !media.prepared.is_empty() {
                 store
                     .retired
                     .extend(media.prepared.drain().map(|(_, image)| image));
