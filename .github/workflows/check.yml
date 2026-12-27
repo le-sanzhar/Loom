@@ -1,0 +1,52 @@
+name: the viewer on Windows, the edges on Linux
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_TERM_COLOR: never }
+
+jobs:
+  # "before" has the shared helper that the probe needs, but not the change
+  viewer:
+    name: viewer ${{ matrix.side }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { include: [{ side: change, commit: 184b409afb2953e9efc22d4e846c1135e105f69b }, { side: before, commit: 30bd713f03d0e57075cb5d632ebb32fed3618086 }] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ matrix.commit }}', persist-credentials: false, path: loom }
+      - run: cat checks/probe.rs >> loom/Devkit/gpui/src/desktop/wm/windows.rs
+      - working-directory: loom/Devkit/gpui
+        run: |
+          cargo test --release --locked --lib --features capture --no-run
+          good=0; for i in 1 2 3; do timeout -k 20 3m cargo test --release --locked --lib --features capture -- --nocapture a_viewer_goes_to_the_whole_screen_and_back > one.txt 2>&1 && grep -aq "1 passed" one.txt && good=$((good + 1)); grep -aE "VIEWER|panicked|left:|right:" one.txt | sed "s/^/- ${{ matrix.side }}, $i: /" | tee -a "$GITHUB_STEP_SUMMARY"; done
+          echo "### viewer ${{ matrix.side }}: passed $good of 3" | tee -a "$GITHUB_STEP_SUMMARY"; [ $good = 3 ]
+
+  linux:
+    name: linux ${{ matrix.manager.name }}
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        manager:
+          - { name: mutter, packages: 'mutter dconf-gsettings-backend gsettings-desktop-schemas libglib2.0-bin', before: 'gsettings set org.gnome.mutter edge-tiling true; gsettings get org.gnome.mutter edge-tiling', run: 'mutter --x11 --replace' }
+          - { name: kwin, packages: 'kwin-x11', before: 'true', run: 'kwin_x11 --replace' }
+          - { name: xfwm4, packages: 'xfwm4 xfconf', before: 'true', run: 'xfwm4 --replace --compositor=off' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends xvfb dbus dbus-x11 python3-xlib libgl1-mesa-dri ${{ matrix.manager.packages }} > /dev/null
+      - name: drop the window at the edges
+        env: { LIBGL_ALWAYS_SOFTWARE: '1', QT_QPA_PLATFORM: xcb }
+        run: |
+          Xvfb :7 -screen 0 1280x800x24 & sleep 2; export DISPLAY=:7 XDG_RUNTIME_DIR=/tmp/run; mkdir -m 700 -p $XDG_RUNTIME_DIR
+          cat > go.sh <<'END'
+          ${{ matrix.manager.before }}
+          ${{ matrix.manager.run }} > manager.txt 2>&1 &
+          sleep 8; python3 -B linux.py ${{ matrix.manager.name }}
+          END
+          timeout 900 dbus-run-session -- bash go.sh || { code=$?; tail -30 manager.txt; exit $code; }
