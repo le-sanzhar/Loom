@@ -1,4 +1,0 @@
-state tint = "#ff0000"
-VStack {
-    Rectangle().frame(width: 100, height: 40).glass(tint: tint, tintAlpha: 0.25, radius: 7, appearance: "light")
-}

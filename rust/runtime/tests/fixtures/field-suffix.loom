@@ -1,4 +1,0 @@
-state name = ""
-VStack {
-    TextField(name).prefix("@").suffix("bot").frame(width: 200)
-}

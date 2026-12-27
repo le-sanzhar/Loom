@@ -1,3 +1,0 @@
-state matrix = [1, 0, 0, 1, 0, 12]
-state angle = 0
-VStack { Rectangle().frame(width: 30, height: 40).background(.red) }.frame(width: 80, height: 90).transform(matrix).rotation3D(angle, axis: "X", perspective: 400)

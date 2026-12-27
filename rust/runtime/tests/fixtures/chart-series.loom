@@ -1,2 +1,0 @@
-state axis = [3, 1, 1]
-Chart(type: .area, series: [["id": "visits", "title": "Visits", "values": [9, 3]]], x: axis).frame(width: 100, height: 80)

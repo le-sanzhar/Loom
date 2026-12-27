@@ -1,6 +1,0 @@
-state copies = 5000
-state haze = 500
-VStack {
-    VStack { Rectangle().frame(width: 4, height: 4).background(.red) }.replicate(count: copies, x: 3, rotation: 180, scale: 0.5, delay: 0.1, alpha: -0.25)
-    Rectangle().frame(width: 20, height: 20).backdrop(blur: haze, saturation: 1.5, brightness: -0.25)
-}
