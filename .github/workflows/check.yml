@@ -4,21 +4,30 @@ permissions: { contents: read }
 defaults: { run: { shell: bash } }
 env: { CARGO_TERM_COLOR: never, PYTHONUTF8: '1', RUST_MIN_STACK: '16777216', CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0', CHANGE: bdcac32368355cc2efb7d4129a1a5c708813cd73, BASE: 72fb03477ece75beacda4527b3219cdf25c34e1f, FLAGS: '--locked --lib --features capture', NAME: a_page_with_rows_from_the_frame_before_looks_like_a_drawn_one }
 jobs:
-  repeat:
-    name: windows ${{ matrix.side }} ${{ matrix.machine }}
+  whole:
+    name: windows ${{ matrix.side }}
     runs-on: windows-2025
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      matrix: { side: [change, base], machine: [1, 2] }
+      matrix: { side: [old code with the new tests, new code without the new tests] }
     steps:
       - uses: actions/checkout@v4
-        with: { ref: "${{ matrix.side == 'change' && env.CHANGE || env.BASE }}", persist-credentials: false }
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.CHANGE }}", persist-credentials: false, path: change }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.BASE }}", persist-credentials: false, path: base }
       - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
-      - working-directory: Devkit/gpui
-        run: |
+      - run: |
+          case "${{ matrix.side }}" in
+            old*) python checks/base-rust.py change base; cd base ;;
+            new*) python checks/no-new-tests.py change base; cd change ;;
+          esac
+          git diff --stat; cd Devkit/gpui
           cargo test $FLAGS --no-run > build.txt 2>&1 || { tail -40 build.txt; exit 1; }
-          count() { grep -aqE "^test .*$NAME \.\.\. ok" one.txt && ok=$((ok+1)) || { bad=$((bad+1)); grep -aE "differs in frame|an empty page|rows from the frame" one.txt | head -2; }; }
-          ok=0; bad=0; for i in $(seq 1 20); do cargo test $FLAGS $NAME > one.txt 2>&1 || true; count; done; echo "SUM alone: $ok ok, $bad failed"
-          ok=0; bad=0; for i in 1 2 3 4 5 6; do cargo test $FLAGS desktop::stage::runtime_render > one.txt 2>&1 || true; count; done; echo "SUM beside its neighbours: $ok ok, $bad failed"
-          ok=0; bad=0; for i in 1 2; do cargo test $FLAGS --no-fail-fast > one.txt 2>&1 || true; count; grep -aE "^test .*FAILED" one.txt; done; echo "SUM in the whole set: $ok ok, $bad failed"
+          for i in 1 2 3; do
+            cargo test $FLAGS --no-fail-fast > one.txt 2>&1 || true
+            echo "SUM $i: $(grep -aoE "^test .*$NAME \.\.\. (ok|FAILED)" one.txt | grep -oE '(ok|FAILED)$' || echo 'no result')"
+            grep -aE "^test result|^test .*FAILED|differs in frame" one.txt | cut -c1-200 || true
+          done
