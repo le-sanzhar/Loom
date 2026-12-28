@@ -2,68 +2,23 @@ name: check
 on: { push: { branches: ['checks/**'] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
-env: { CARGO_TERM_COLOR: never, PYTHONUTF8: '1', RUST_MIN_STACK: '16777216', CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0', CHANGE: bdcac32368355cc2efb7d4129a1a5c708813cd73, BASE: 72fb03477ece75beacda4527b3219cdf25c34e1f, FLAGS: '--locked --lib --features capture' }
+env: { CARGO_TERM_COLOR: never, PYTHONUTF8: '1', RUST_MIN_STACK: '16777216', CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0', CHANGE: bdcac32368355cc2efb7d4129a1a5c708813cd73, BASE: 72fb03477ece75beacda4527b3219cdf25c34e1f, FLAGS: '--locked --lib --features capture', NAME: a_page_with_rows_from_the_frame_before_looks_like_a_drawn_one }
 jobs:
-  rust:
-    name: ${{ matrix.os }} ${{ matrix.side }}
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.os == 'ubuntu-24.04' && 'rust:1.100.0' || '' }}
-    timeout-minutes: 90
+  repeat:
+    name: windows ${{ matrix.side }} ${{ matrix.machine }}
+    runs-on: windows-2025
+    timeout-minutes: 75
     strategy:
       fail-fast: false
-      matrix: { os: [windows-2025, ubuntu-24.04], side: [change, base] }
+      matrix: { side: [change, base], machine: [1, 2] }
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ matrix.side == 'change' && env.CHANGE || env.BASE }}", persist-credentials: false }
-      - if: runner.os == 'Linux'
-        run: apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -yq clang cmake pkg-config libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev fonts-noto-color-emoji fonts-dejavu-core mesa-vulkan-drivers dbus python3
-      - if: runner.os == 'Windows'
-        run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
+      - run: rustup toolchain install 1.100.0 --profile minimal --no-self-update; rustup default 1.100.0
       - working-directory: Devkit/gpui
         run: |
-          rustc -vV; code=0; mkdir -p out; n=out/names-${{ matrix.os }}-${{ matrix.side }}.txt
-          cargo test $FLAGS --no-fail-fast > all.txt 2>&1 || code=$?
-          grep -aE "^test result|FAILED|^error|^warning: unused|over 60 seconds" all.txt || true
-          echo "=== reasons"; grep -aE -A6 "panicked at|exit code: 0xc|signal: |^error" all.txt | cut -c1-300 | head -200 || true
-          grep -aoE "^test .* (ok|FAILED|ignored)" all.txt | sort > $n || true
-          if ! grep -aq "^test result" all.txt; then echo "BROKEN: the program did not build or did not run to its end" >> $n; fi
-          echo "exit=$code: $(grep -c ' ok$' $n || true) ok, $(grep -c ' FAILED$' $n || true) failed"
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with: { name: "names-${{ matrix.os }}-${{ matrix.side }}", path: "Devkit/gpui/out/names-*.txt" }
-      - name: the library of the app builds
-        if: ${{ !cancelled() && matrix.side == 'change' }}
-        working-directory: Devkit/gpui
-        run: cargo build --locked --features desktop
-      - if: ${{ !cancelled() && matrix.side == 'base' }}
-        uses: actions/checkout@v4
-        with: { persist-credentials: false, path: checks }
-      - if: ${{ !cancelled() && matrix.side == 'base' }}
-        uses: actions/checkout@v4
-        with: { ref: "${{ env.CHANGE }}", persist-credentials: false, path: change }
-      - name: the new tests on the old code
-        if: ${{ !cancelled() && matrix.side == 'base' }}
-        run: |
-          python=$(command -v python3 || command -v python); $python checks/base-rust.py change .; cd Devkit/gpui; code=0
-          cargo test $FLAGS desktop::panes > old.txt 2>&1 || code=$?
-          grep -aE "FAILED|^test result|panicked|left:|right:|^error" old.txt; [ $code = 101 ] && grep -q "^test .* FAILED" old.txt
-
-  compare:
-    needs: [rust]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { path: all, merge-multiple: true }
-      - run: |
-          cd all; bad=0
-          for o in windows-2025 ubuntu-24.04; do
-            b=names-$o-base.txt; c=names-$o-change.txt
-            [ -s $b ] && [ -s $c ] || { echo "== $o: one side is missing"; bad=1; continue; }
-            echo "== $o: $(grep -c ' ok$' $b) ok before, $(grep -c ' ok$' $c) ok after"
-            echo "failed before:"; { grep -E ' FAILED$|^BROKEN' $b || true; } | sort | tee b.txt
-            echo "failed after:"; { grep -E ' FAILED$|^BROKEN' $c || true; } | sort | tee c.txt
-            echo "different on the two sides:"; diff $b $c || true
-            [ -z "$(comm -23 c.txt b.txt)" ] || { echo "FAILS ONLY WITH THE CHANGE:"; comm -23 c.txt b.txt; bad=1; }
-          done
-          exit $bad
+          cargo test $FLAGS --no-run > build.txt 2>&1 || { tail -40 build.txt; exit 1; }
+          count() { grep -aqE "^test .*$NAME \.\.\. ok" one.txt && ok=$((ok+1)) || { bad=$((bad+1)); grep -aE "differs in frame|an empty page|rows from the frame" one.txt | head -2; }; }
+          ok=0; bad=0; for i in $(seq 1 20); do cargo test $FLAGS $NAME > one.txt 2>&1 || true; count; done; echo "SUM alone: $ok ok, $bad failed"
+          ok=0; bad=0; for i in 1 2 3 4 5 6; do cargo test $FLAGS desktop::stage::runtime_render > one.txt 2>&1 || true; count; done; echo "SUM beside its neighbours: $ok ok, $bad failed"
+          ok=0; bad=0; for i in 1 2; do cargo test $FLAGS --no-fail-fast > one.txt 2>&1 || true; count; grep -aE "^test .*FAILED" one.txt; done; echo "SUM in the whole set: $ok ok, $bad failed"
