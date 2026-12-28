@@ -1,0 +1,25 @@
+name: check
+on: { push: { branches: ['checks/**'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, RUST_MIN_STACK: '16777216', CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0', BEFORE: ad86539891fd5f379312dd3137cb44531b140b2b, AFTER: decfc3c0040ec2ee63e5db0afd3198bac7684025 }
+jobs:
+  whole:
+    name: linux ${{ matrix.side }}
+    runs-on: ubuntu-24.04
+    container: rust:1.100.0
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix: { side: [before, after] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.side == 'after' && env.AFTER || env.BEFORE }}", persist-credentials: false }
+      - run: apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -yq clang cmake pkg-config libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev fonts-noto-color-emoji fonts-dejavu-core mesa-vulkan-drivers dbus python3
+      - working-directory: Devkit/gpui
+        run: |
+          code=0; cargo test --locked --lib --features capture --no-fail-fast > all.txt 2>&1 || code=$?
+          grep -aE "^test result|^test .*FAILED|^error|^test .*desktop::frame::" all.txt || true
+          echo "=== reasons"; grep -aE -A6 "panicked at|signal: |^error" all.txt | cut -c1-1500 | head -200 || true
+          echo "exit=$code"; grep -aq "^test result" all.txt
+          [ "${{ matrix.side }}" = before ] || exit $code
