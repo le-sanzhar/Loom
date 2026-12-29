@@ -16,6 +16,26 @@ jobs:
       - id: read
         run: cat commits | tee -a "$GITHUB_OUTPUT"
 
+  rust:
+    needs: names
+    name: rust ${{ matrix.side }}
+    runs-on: windows-2025
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { side: [change, before] } }
+    env: { NAME: 'rust-${{ matrix.side }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.names.outputs[matrix.side] }}', persist-credentials: false, path: loom }
+      - name: the new test by itself, five times
+        working-directory: loom/Devkit/gpui
+        run: |
+          cargo test --release --locked --lib --features capture --no-run
+          good=0; for i in 1 2 3 4 5; do timeout -k 20 5m cargo test --release --locked --lib --features capture -- "$NEW" > one.txt 2>&1 && grep -aq "1 passed" one.txt && good=$((good + 1)); done
+          grep -aE "panicked|left:|right:|^test " one.txt || true; echo "### ${{ matrix.side }}: the new test passed $good of 5" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ $good = ${{ matrix.side != 'before' && 5 || 0 }} ]
+
   mouse:
     needs: names
     name: mouse ${{ matrix.side }}
