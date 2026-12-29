@@ -28,6 +28,7 @@ jobs:
           - { what: desktop, side: change }
           - { what: desktop, side: before }
           - { what: rust, side: change }
+          - { what: rust, side: before }
     env:
       NAME: 'windows-${{ matrix.what }}-${{ matrix.side }}'
       ONLY: "${{ matrix.side == 'mute' && 'WindowsKeyMessageTests|HostProgramTests' || '' }}"
@@ -74,7 +75,7 @@ jobs:
         if: matrix.what == 'desktop'
         working-directory: loom/Devkit/desktop
         run: |
-          code=0; timeout -k 20 100m bash windows/test.sh --skip-build -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH ${ONLY:+--filter "$ONLY"} > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          code=0; bash "$GITHUB_WORKSPACE/checks/all.sh" "$RUNNER_TEMP/raw.txt" || code=$?
           bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -89,7 +90,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: all, merge-multiple: true }
       - run: |
-          cd all; for n in windows-desktop; do
+          cd all; for n in windows-desktop windows-rust; do
           { echo "### $n"; echo '```'; if [ -e $n-change.failed ] && [ -e $n-before.failed ]; then
           echo "failed only with the change:"; comm -23 $n-change.failed $n-before.failed; echo "failed only before:"; comm -13 $n-change.failed $n-before.failed; echo "failed on both sides:"; comm -12 $n-change.failed $n-before.failed; echo "began only on one side:"; comm -3 $n-change.started $n-before.started
           else echo "one side is missing"; fi; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"; done
