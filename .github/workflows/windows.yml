@@ -9,7 +9,7 @@ jobs:
   names:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    outputs: { change: '${{ steps.read.outputs.change }}', before: '${{ steps.read.outputs.before }}', mute: '${{ steps.read.outputs.mute }}' }
+    outputs: { change: '${{ steps.read.outputs.change }}', before: '${{ steps.read.outputs.before }}' }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -27,7 +27,6 @@ jobs:
         include:
           - { what: desktop, side: change }
           - { what: desktop, side: before }
-          - { what: desktop, side: mute }
           - { what: rust, side: change }
     env:
       NAME: 'windows-${{ matrix.what }}-${{ matrix.side }}'
@@ -55,6 +54,10 @@ jobs:
         run: |
           code=0; timeout -k 20 5m cargo test --release --locked --lib --features capture -- "$WAITS" > "$RUNNER_TEMP/one.txt" 2>&1 || code=$?
           tail -8 "$RUNNER_TEMP/one.txt"; echo "### $WAITS: exit $code$([ $code != 124 ] || echo ', no end in 5 minutes')" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: library of the engine
+        if: matrix.what != 'rust'
+        working-directory: loom
+        run: powershell -ExecutionPolicy Bypass -File Scripts/build-rust.ps1
       - name: library of the host
         if: matrix.what != 'rust'
         working-directory: loom/Devkit/gpui
