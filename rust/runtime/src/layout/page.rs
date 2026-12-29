@@ -402,6 +402,7 @@ pub struct PageLayout {
     pub(crate) raised: usize,
     blend_paths: Option<std::sync::Arc<[crate::document::BlendPath]>>,
     pub(crate) lists_children: bool,
+    pub(crate) reuses_rows: bool,
     pub(crate) reaches: Vec<Reach>,
     pub(crate) turn: u64,
     pub(crate) scene_turn: u64,
@@ -607,6 +608,7 @@ impl Default for PageLayout {
             raised: 0,
             blend_paths: None,
             lists_children: true,
+            reuses_rows: true,
             reaches: Vec::new(),
             effects: EffectTable::default(),
             letter_text: Map::default(),
@@ -1399,6 +1401,13 @@ impl PageLayout {
 
     pub(super) fn host_rows(&self, list: u32) -> Option<&HostRows> {
         self.host_rows.iter().find(|rows| rows.node == self.node(list))
+    }
+
+    pub(crate) fn set_spoken_row(&mut self, name: &str) -> bool {
+        if self.spoken_row == name { return false; }
+        name.clone_into(&mut self.spoken_row);
+        self.rested = None;
+        true
     }
 
     pub(crate) fn set_host_rows(&mut self, rows: Vec<HostRows>) -> bool {
