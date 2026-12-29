@@ -43,7 +43,11 @@ enum RunLoopAlarm {
 
     static func attend(_ work: () -> Void) {
         #if os(Windows)
-        guard !keysWait else { return schedule(Date.timeIntervalSinceReferenceDate, afresh: true) }
+        guard !keysWait else {
+            source?.cancel()
+            (source, due) = (nil, nil)
+            return schedule(Date.timeIntervalSinceReferenceDate)
+        }
         loom_host_hold_main_queue(true)
         var quit = takeQuit()
         defer {
@@ -55,7 +59,9 @@ enum RunLoopAlarm {
         #else
         finish(work)
         #endif
-        schedule(next, afresh: true)
+        source?.cancel()
+        (source, due) = (nil, nil)
+        schedule(next)
     }
 
     #if os(Linux) || os(Android)
@@ -66,18 +72,18 @@ enum RunLoopAlarm {
 
     static var isDue: Bool { next.map { $0 <= Date.timeIntervalSinceReferenceDate } ?? false }
     #else
-    private static var keysWait: Bool { waits([WM_KEYFIRST...WM_IME_KEYLAST, WM_IME_CHAR...WM_IME_CHAR]) }
-    private static var dragWaits: Bool { waits([WM_USER + 8...WM_USER + 10]) }
-
-    private static func waits(_ kinds: [ClosedRange<Int32>]) -> Bool {
+    #if os(Windows)
+    private static var keysWait: Bool {
         var message = MSG()
-        return !GlassHost.capturing && kinds.contains {
+        return !GlassHost.capturing && [WM_KEYFIRST...WM_IME_KEYLAST, WM_IME_CHAR...WM_IME_CHAR].contains {
             PeekMessageW(&message, nil, UINT($0.lowerBound), UINT($0.upperBound), UINT(PM_NOREMOVE)) && message.message != UINT(WM_QUIT)
         }
     }
+    #endif
 
     private static var next: Double? {
-        guard !keysWait, !dragWaits else { return Date.timeIntervalSinceReferenceDate }
+        #if os(Windows)
+        guard !keysWait else { return Date.timeIntervalSinceReferenceDate }
         let taken = UINT(WM_APP), thread = HWND(bitPattern: -1)
         PostThreadMessageW(GetCurrentThreadId(), taken, 0, 0)
         defer {
@@ -86,13 +92,14 @@ enum RunLoopAlarm {
                 PeekMessageW(&message, thread, taken, taken, UINT(PM_REMOVE))
             }
         }
+        #endif
         return RunLoop.main.limitDate(forMode: .default).flatMap { $0 < .distantFuture ? $0.timeIntervalSinceReferenceDate : nil }
     }
     #endif
 
-    private static func schedule(_ date: Double?, afresh: Bool = false) {
+    private static func schedule(_ date: Double?) {
         let next = GlassHost.capturing ? nil : date
-        guard afresh || abs((next ?? .greatestFiniteMagnitude) - (due ?? .greatestFiniteMagnitude)) > 0.001 else { return }
+        guard abs((next ?? .greatestFiniteMagnitude) - (due ?? .greatestFiniteMagnitude)) > 0.001 else { return }
         source?.cancel()
         (source, due) = (nil, next)
         guard let next else { return }
