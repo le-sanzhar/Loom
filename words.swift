@@ -5,6 +5,10 @@
                 screen.click(try point(screen, word), clicks: 2)
                 XCTAssertEqual(screen.selectedText, word)
             }
+            guard words.count > 2 else { continue }
+            screen.down(try point(screen, words[1]), button: 0, clicks: 2, modifiers: 0)
+            screen.move(try point(screen, words[2]), held: true)
+            XCTAssertEqual(screen.selectedText, words[1] + words[2])
         }
     }
 
