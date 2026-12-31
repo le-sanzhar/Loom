@@ -2,7 +2,7 @@ name: words without spaces
 on: { push: { branches: ['checks/words'] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
-env: { CARGO_TERM_COLOR: never, CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0', CARGO_INCREMENTAL: '0', WAITS: the_window_opens_on_the_platform_that_was_prepared_when_the_host_attended }
+env: { SWIFT_BACKTRACE: enable=no, CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: '0', CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0' }
 
 # The file "commits" names the code. "before" is the branch with the tests of the change and without its repair.
 jobs:
@@ -16,80 +16,94 @@ jobs:
       - id: read
         run: cat commits | tee -a "$GITHUB_OUTPUT"
 
-  tests:
+  rust:
     needs: names
-    name: ${{ matrix.what }} ${{ matrix.os }} ${{ matrix.side }}
+    name: rust ${{ matrix.os }} ${{ matrix.side }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-        what: [gpui]
-        side: [change, before]
-    env: { NAME: '${{ matrix.what }}-${{ matrix.os }}-${{ matrix.side }}' }
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, windows-2025], side: [change, before] } }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false, path: checks }
       - uses: actions/checkout@v4
         with: { ref: '${{ needs.names.outputs.change }}', fetch-depth: 0, persist-credentials: false, path: loom }
-      - if: matrix.side == 'before'
-        working-directory: loom
-        run: |
-          B=${{ needs.names.outputs.before }}
-          git checkout $B -- rust/bridge/src/border.rs rust/bridge/src/page/selection.rs rust/bridge/src/page/text_menu.rs rust/render/desktop_field.rs rust/render/desktop_queries.rs rust/runtime/src/controls/characters.rs rust/runtime/src/controls/shown_text.rs
-          python3 - <<'P'
-          p='rust/bridge/src/page/interaction.rs'
-          s=open(p,encoding='utf-8').read()
-          a=s.index('pub(crate) fn shown_word('); b=s.index('pub(super) fn field_room(')
-          s=(s[:a]+s[b:]).replace('        shown_text,\n','',1)
-          open(p,'w',encoding='utf-8',newline='\n').write(s)
-          P
-          git status --short; git diff --stat $B
-      - name: two calls in the tests of the branch rust miss an argument since 3dff79f7a, both sides get it
-        working-directory: loom
-        run: |
-          sed -i -e '/batch::prepare("Ag"/s/cut: None }\]);/cut: None }], false);/' -e '/super::batch::prepare(family/s/cut: None }\]));/cut: None }], false));/' Devkit/gpui/src/desktop/text.rs
-          git diff --stat; git diff Devkit/gpui/src/desktop/text.rs | grep '^+ '
+      - run: cd loom; bash ../checks/side.sh ${{ matrix.side }} ${{ needs.names.outputs.before }}
       - if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config mesa-vulkan-drivers xvfb fonts-noto-cjk fonts-thai-tlwg
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config mesa-vulkan-drivers fonts-noto-cjk fonts-thai-tlwg > /dev/null
       - name: host
-        if: matrix.what == 'gpui'
         working-directory: loom/Devkit/gpui
         run: |
-          cargo test --locked --lib --features capture --no-run
-          x=; [ "$RUNNER_OS" != Linux ] || x='xvfb-run -a'
-          code=0; timeout -k 20 30m $x cargo test --locked --lib --features capture -- hosted_page_tests::texts hosted_page_tests::editing words_written_without languages_without_spaces > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
-          bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
-          grep -aE -A6 'without_spaces|no_spaces_between|panicked at' "$RUNNER_TEMP/raw.txt" | cut -c1-600 || true
-      - name: the new test alone, three times
-        if: ${{ !cancelled() }}
-        working-directory: loom/Devkit/gpui
-        run: |
-          for i in 1 2 3; do cargo test --locked --lib --features capture -- no_spaces_between 2>&1 | grep -aE '^test ' || true; done
+          code=0; timeout -k 20 40m cargo test --locked --lib --features capture -- hosted_page_tests::texts hosted_page_tests::editing hosted_page_tests::lists words_written_without languages_without_spaces > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          echo "### host, exit $code"; grep -aE '^test |^test result|^error' "$RUNNER_TEMP/raw.txt" | grep -aE 'spaces|FAILED|result|error' || true; grep -aE -A4 'panicked at' "$RUNNER_TEMP/raw.txt" | cut -c1-500 | head -40 || true
       - name: engine
-        if: matrix.what == 'engine'
+        if: ${{ !cancelled() }}
+        working-directory: loom/rust/bridge
         run: |
-          code=0; for c in runtime bridge text-tools; do (cd loom/rust/$c && timeout -k 20 40m cargo test --no-fail-fast) >> "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?; done
-          bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
-          grep -a 'without_spaces' "$RUNNER_TEMP/raw.txt" || true
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with: { name: '${{ env.NAME }}', path: names, if-no-files-found: ignore }
+          code=0; timeout -k 20 20m cargo test --lib selection > "$RUNNER_TEMP/raw2.txt" 2>&1 || code=$?
+          echo "### engine, exit $code"; grep -aE '^test |^test result|^error' "$RUNNER_TEMP/raw2.txt" | grep -aE 'spaces|FAILED|result|error' || true
 
-  compare:
-    needs: tests
-    if: ${{ !cancelled() }}
+  linux:
+    needs: names
+    name: app linux ${{ matrix.side }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    container: swift:6.4.4-noble
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { side: [change, before] } }
     steps:
-      - uses: actions/download-artifact@v4
-        with: { path: all, merge-multiple: true }
-      - run: |
-          cd all; for n in gpui-ubuntu-24.04 gpui-windows-2025; do
-          echo "### $n"; if [ -e $n-change.failed ] && [ -e $n-before.failed ]; then
-          echo "passed: change $(wc -l < $n-change.passed), before $(wc -l < $n-before.passed)"
-          echo "failed only with the change:"; comm -23 $n-change.failed $n-before.failed; echo "failed only before:"; comm -13 $n-change.failed $n-before.failed; echo "failed on both sides:"; comm -12 $n-change.failed $n-before.failed
-          else echo "one side is missing"; fi; done
+      - name: the libraries of the host
+        run: apt-get update -q > /dev/null; apt-get install -y git build-essential cmake python3 ffmpeg rustup curl fonts-dejavu-core fonts-noto-cjk fonts-thai-tlwg libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config > /dev/null
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.names.outputs.change }}', fetch-depth: 0, persist-credentials: false, path: loom }
+      - run: git config --global --add safe.directory '*'; cd loom; bash ../checks/side.sh ${{ matrix.side }} ${{ needs.names.outputs.before }}
+      - name: library of the host
+        working-directory: loom/Devkit/gpui
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal
+          cargo rustc --release --locked --lib --features capture --crate-type cdylib -- -C "link-arg=-Wl,-soname,libloom_gpui.so"
+          for v in LOOM_HOST_LIBRARY LD_LIBRARY_PATH LIBRARY_PATH; do echo "$v=$PWD/target/release" >> "$GITHUB_ENV"; done
+      - name: build the tests
+        working-directory: loom/Devkit/desktop
+        run: swift build --build-tests -debug-info-format none 2>&1 | grep -vE 'warning|^ +[0-9|]' | tail -40; exit ${PIPESTATUS[0]}
+      - name: double clicks and copies
+        working-directory: loom/Devkit/desktop
+        run: |
+          code=0; timeout -k 20 20m swift test --skip-build -debug-info-format none --filter 'CopyMenuTests|DoubleClickTests' > raw.txt 2>&1 || code=$?
+          echo "### app, exit $code"; grep -aE "^Test Case .*(passed|failed)|error:|Executed" raw.txt | cut -c1-300 | head -60
+
+  windows:
+    needs: names
+    name: app windows ${{ matrix.side }}
+    runs-on: windows-2025
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { side: [change, before] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.names.outputs.change }}', fetch-depth: 0, persist-credentials: false, path: loom }
+      - run: cd loom; bash ../checks/side.sh ${{ matrix.side }} ${{ needs.names.outputs.before }}
+      - uses: ./loom/.github/actions/setup-ffmpeg
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with: { swift-version: swift-6.4.4-release, swift-build: 6.4.4-RELEASE }
+      - name: library of the engine
+        working-directory: loom
+        run: powershell -ExecutionPolicy Bypass -File Scripts/build-rust.ps1
+      - name: library of the host
+        working-directory: loom/Devkit/gpui
+        run: |
+          cargo rustc --release --locked --lib --crate-type cdylib --features capture
+          cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib
+      - name: build the tests
+        working-directory: loom/Devkit/desktop
+        run: |
+          here=$(pwd -W); export LOOM_HOST_LIBRARY="$here/../gpui/target/release" MSYS2_ARG_CONV_EXCL="/STACK:;/MANIFEST:;/MANIFESTINPUT:"
+          bash "$GITHUB_WORKSPACE/checks/build.sh" --build-tests -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xlinker /STACK:8388608 -Xlinker /MANIFEST:EMBED -Xlinker "/MANIFESTINPUT:$here/windows/Tests.manifest"
+      - name: double clicks and copies
+        working-directory: loom/Devkit/desktop
+        run: |
+          code=0; timeout -k 20 20m bash windows/test.sh --skip-build -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter 'CopyMenuTests|DoubleClickTests' > raw.txt 2>&1 || code=$?
+          echo "### app, exit $code"; grep -aE "^Test Case .*(passed|failed)|error:|Executed" raw.txt | cut -c1-300 | head -60
