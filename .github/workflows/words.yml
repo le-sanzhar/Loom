@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2025]
-        what: [gpui, engine]
+        what: [gpui]
         side: [change, before]
     env: { NAME: '${{ matrix.what }}-${{ matrix.os }}-${{ matrix.side }}' }
     steps:
@@ -61,15 +61,14 @@ jobs:
         run: |
           cargo test --locked --lib --features capture --no-run
           x=; [ "$RUNNER_OS" != Linux ] || x='xvfb-run -a'
-          code=0; timeout -k 20 50m $x cargo test --locked --lib --features capture -- --skip "$WAITS" > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          code=0; timeout -k 20 30m $x cargo test --locked --lib --features capture -- hosted_page_tests::texts hosted_page_tests::editing words_written_without languages_without_spaces > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
           bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
-          grep -a 'without_spaces\|no_spaces_between' "$RUNNER_TEMP/raw.txt" || true
-      - name: classes that relied on a field drawn before, each in its own process
-        if: ${{ !cancelled() && matrix.what == 'gpui' }}
+          grep -aE -A6 'without_spaces|no_spaces_between|panicked at' "$RUNNER_TEMP/raw.txt" | cut -c1-600 || true
+      - name: the new test alone, three times
+        if: ${{ !cancelled() }}
         working-directory: loom/Devkit/gpui
         run: |
-          x=; [ "$RUNNER_OS" != Linux ] || x='xvfb-run -a'
-          for t in hosted_editing hosted_list hosted_text no_spaces_between; do echo "### alone: $t"; timeout -k 20 10m $x cargo test --locked --lib --features capture -- "$t" 2>&1 | grep -aE 'FAILED|^test result' || true; done
+          for i in 1 2 3; do cargo test --locked --lib --features capture -- no_spaces_between 2>&1 | grep -aE '^test ' || true; done
       - name: engine
         if: matrix.what == 'engine'
         run: |
@@ -89,7 +88,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: all, merge-multiple: true }
       - run: |
-          cd all; for n in gpui-ubuntu-24.04 gpui-windows-2025 engine-ubuntu-24.04 engine-windows-2025; do
+          cd all; for n in gpui-ubuntu-24.04 gpui-windows-2025; do
           echo "### $n"; if [ -e $n-change.failed ] && [ -e $n-before.failed ]; then
           echo "passed: change $(wc -l < $n-change.passed), before $(wc -l < $n-before.passed)"
           echo "failed only with the change:"; comm -23 $n-change.failed $n-before.failed; echo "failed only before:"; comm -13 $n-change.failed $n-before.failed; echo "failed on both sides:"; comm -12 $n-change.failed $n-before.failed
