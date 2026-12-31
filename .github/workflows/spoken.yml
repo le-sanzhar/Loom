@@ -1,5 +1,5 @@
-name: words without spaces
-on: { push: { branches: ['checks/words'] } }
+name: spoken words without spaces
+on: { push: { branches: ['checks/spoken'] } }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
 env: { SWIFT_BACKTRACE: enable=no, CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: '0', CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0' }
@@ -32,18 +32,18 @@ jobs:
         run: |
           sudo apt-get update -q > /dev/null
           sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config mesa-vulkan-drivers fonts-noto-cjk fonts-thai-tlwg > /dev/null
-      - name: host, texts and fields
+      - name: host, fields and what is spoken
         working-directory: loom/Devkit/gpui
         env: { NAME: 'host-${{ matrix.os }}-${{ matrix.side }}' }
         run: |
-          code=0; timeout -k 20 50m cargo test --locked --lib --features capture -- hosted_page_tests::texts hosted_page_tests::editing field_arrow_tests field_view_tests words_written_without languages_without_spaces > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          code=0; timeout -k 20 50m cargo test --locked --lib --features capture -- hosted_page_tests::texts hosted_page_tests::editing field_ access spoken speech words_written_without languages_without_spaces > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
           bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
           grep -a 'spaces' "$RUNNER_TEMP/raw.txt" | grep -a '^test ' || true
       - name: engine
         if: ${{ !cancelled() }}
         env: { NAME: 'engine-${{ matrix.os }}-${{ matrix.side }}' }
         run: |
-          code=0; for c in runtime bridge; do (cd loom/rust/$c && timeout -k 20 40m cargo test --no-fail-fast) >> "$RUNNER_TEMP/raw2.txt" 2>&1 || code=$?; done
+          code=0; for c in text-tools runtime bridge; do (cd loom/rust/$c && timeout -k 20 40m cargo test --no-fail-fast) >> "$RUNNER_TEMP/raw2.txt" 2>&1 || code=$?; done
           bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw2.txt" $code
           grep -a 'spaces' "$RUNNER_TEMP/raw2.txt" | grep -a '^test ' || true
       - if: ${{ !cancelled() }}
@@ -90,10 +90,10 @@ jobs:
       - name: build the tests
         working-directory: loom/Devkit/desktop
         run: swift build --build-tests -debug-info-format none 2>&1 | grep -vE 'warning|^ +[0-9|]' | tail -40; exit ${PIPESTATUS[0]}
-      - name: double clicks and copies
+      - name: what a screen reader is told
         working-directory: loom/Devkit/desktop
         run: |
-          code=0; timeout -k 20 20m swift test --skip-build -debug-info-format none --filter 'LoomDesktopTests\.(CopyMenuTests|DoubleClickTests)/' > raw.txt 2>&1 || code=$?
+          code=0; timeout -k 20 20m swift test --skip-build -debug-info-format none --filter 'LoomDesktopTests\.(EditorAccessTests|FieldSpeechTests|AccessTests)/' > raw.txt 2>&1 || code=$?
           echo "### app, exit $code"; grep -aE "^Test Case .*(passed|failed)|error:|Executed" raw.txt | cut -c1-300 | head -60
           grep -aqE "^Test Case .*passed" raw.txt || tail -40 raw.txt | cut -c1-300
 
@@ -125,9 +125,9 @@ jobs:
         run: |
           here=$(pwd -W); export LOOM_HOST_LIBRARY="$here/../gpui/target/release" MSYS2_ARG_CONV_EXCL="/STACK:;/MANIFEST:;/MANIFESTINPUT:"
           bash "$GITHUB_WORKSPACE/checks/build.sh" --build-tests -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xlinker /STACK:8388608 -Xlinker /MANIFEST:EMBED -Xlinker "/MANIFESTINPUT:$here/windows/Tests.manifest"
-      - name: double clicks and copies
+      - name: what a screen reader is told
         working-directory: loom/Devkit/desktop
         run: |
-          code=0; timeout -k 20 20m bash windows/test.sh --skip-build -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter 'LoomDesktopTests\.(CopyMenuTests|DoubleClickTests)/' > raw.txt 2>&1 || code=$?
+          code=0; timeout -k 20 20m bash windows/test.sh --skip-build -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter 'LoomDesktopTests\.(EditorAccessTests|FieldSpeechTests|AccessTests)/' > raw.txt 2>&1 || code=$?
           echo "### app, exit $code"; grep -aE "^Test Case .*(passed|failed)|error:|Executed" raw.txt | cut -c1-300 | head -60
           grep -aqE "^Test Case .*passed" raw.txt || tail -40 raw.txt | cut -c1-300
