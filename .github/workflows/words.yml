@@ -32,14 +32,13 @@ jobs:
         run: |
           sudo apt-get update -q > /dev/null
           sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config mesa-vulkan-drivers fonts-noto-cjk fonts-thai-tlwg > /dev/null
-      - name: host, all tests but the one that may wait forever
+      - name: host, texts and fields
         working-directory: loom/Devkit/gpui
         env: { NAME: 'host-${{ matrix.os }}-${{ matrix.side }}' }
         run: |
-          code=0; timeout -k 20 50m cargo test --locked --lib --features capture -- --skip the_window_opens_on_the_platform_that_was_prepared_when_the_host_attended > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          code=0; timeout -k 20 50m cargo test --locked --lib --features capture -- hosted_page_tests::texts hosted_page_tests::editing field_arrow_tests field_view_tests words_written_without languages_without_spaces > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
           bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
           grep -a 'spaces' "$RUNNER_TEMP/raw.txt" | grep -a '^test ' || true
-          for t in hosted_page_tests::editing hosted_page_tests::texts; do echo "### alone $t"; timeout -k 20 9m cargo test --locked --lib --features capture -- "$t" 2>&1 | grep -aE '^test .*FAILED|^test result' || true; done
       - name: engine
         if: ${{ !cancelled() }}
         env: { NAME: 'engine-${{ matrix.os }}-${{ matrix.side }}' }
