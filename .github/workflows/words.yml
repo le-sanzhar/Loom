@@ -59,6 +59,12 @@ jobs:
           code=0; timeout -k 20 50m $x cargo test --locked --lib --features capture -- --skip "$WAITS" > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
           bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
           grep -a 'without_spaces\|no_spaces_between' "$RUNNER_TEMP/raw.txt" || true
+      - name: classes that relied on a field drawn before, each in its own process
+        if: ${{ !cancelled() && matrix.what == 'gpui' }}
+        working-directory: loom/Devkit/gpui
+        run: |
+          x=; [ "$RUNNER_OS" != Linux ] || x='xvfb-run -a'
+          for t in hosted_editing hosted_list hosted_text no_spaces_between; do echo "### alone: $t"; timeout -k 20 10m $x cargo test --locked --lib --features capture -- "$t" 2>&1 | grep -aE 'FAILED|^test result' || true; done
       - name: engine
         if: matrix.what == 'engine'
         run: |
