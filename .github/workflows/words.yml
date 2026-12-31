@@ -1,0 +1,85 @@
+name: words without spaces
+on: { push: { branches: ['checks/words'] } }
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+env: { CARGO_TERM_COLOR: never, CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_TEST_DEBUG: '0', CARGO_INCREMENTAL: '0', WAITS: the_window_opens_on_the_platform_that_was_prepared_when_the_host_attended }
+
+# The file "commits" names the code. "before" is the branch with the tests of the change and without its repair.
+jobs:
+  names:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs: { change: '${{ steps.read.outputs.change }}', before: '${{ steps.read.outputs.before }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: read
+        run: cat commits | tee -a "$GITHUB_OUTPUT"
+
+  tests:
+    needs: names
+    name: ${{ matrix.what }} ${{ matrix.os }} ${{ matrix.side }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        what: [gpui, engine]
+        side: [change, before]
+    env: { NAME: '${{ matrix.what }}-${{ matrix.os }}-${{ matrix.side }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: checks }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.names.outputs.change }}', fetch-depth: 0, persist-credentials: false, path: loom }
+      - if: matrix.side == 'before'
+        working-directory: loom
+        run: |
+          B=${{ needs.names.outputs.before }}
+          git checkout $B -- rust/bridge/src/border.rs rust/bridge/src/page/selection.rs rust/bridge/src/page/text_menu.rs rust/render/desktop_field.rs rust/render/desktop_queries.rs rust/runtime/src/controls/characters.rs rust/runtime/src/controls/shown_text.rs
+          python3 - <<'P'
+          p='rust/bridge/src/page/interaction.rs'
+          s=open(p,encoding='utf-8').read()
+          a=s.index('pub(crate) fn shown_word('); b=s.index('pub(super) fn field_room(')
+          s=(s[:a]+s[b:]).replace('        shown_text,\n','',1)
+          open(p,'w',encoding='utf-8',newline='\n').write(s)
+          P
+          git status --short; git diff --stat $B
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config mesa-vulkan-drivers xvfb fonts-noto-cjk fonts-thai-tlwg
+      - name: host
+        if: matrix.what == 'gpui'
+        working-directory: loom/Devkit/gpui
+        run: |
+          cargo test --locked --lib --features capture --no-run
+          x=; [ "$RUNNER_OS" != Linux ] || x='xvfb-run -a'
+          code=0; timeout -k 20 50m $x cargo test --locked --lib --features capture -- --skip "$WAITS" > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
+          grep -a 'without_spaces\|no_spaces_between' "$RUNNER_TEMP/raw.txt" || true
+      - name: engine
+        if: matrix.what == 'engine'
+        run: |
+          code=0; for c in runtime bridge text-tools; do (cd loom/rust/$c && timeout -k 20 40m cargo test --no-fail-fast) >> "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?; done
+          bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
+          grep -a 'without_spaces' "$RUNNER_TEMP/raw.txt" || true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with: { name: '${{ env.NAME }}', path: names, if-no-files-found: ignore }
+
+  compare:
+    needs: tests
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: all, merge-multiple: true }
+      - run: |
+          cd all; for n in gpui-ubuntu-24.04 gpui-windows-2025 engine-ubuntu-24.04 engine-windows-2025; do
+          echo "### $n"; if [ -e $n-change.failed ] && [ -e $n-before.failed ]; then
+          echo "passed: change $(wc -l < $n-change.passed), before $(wc -l < $n-before.passed)"
+          echo "failed only with the change:"; comm -23 $n-change.failed $n-before.failed; echo "failed only before:"; comm -13 $n-change.failed $n-before.failed; echo "failed on both sides:"; comm -12 $n-change.failed $n-before.failed
+          else echo "one side is missing"; fi; done
