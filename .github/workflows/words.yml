@@ -46,6 +46,11 @@ jobs:
           open(p,'w',encoding='utf-8',newline='\n').write(s)
           P
           git status --short; git diff --stat $B
+      - name: two calls in the tests of the branch rust miss an argument since 3dff79f7a, both sides get it
+        working-directory: loom
+        run: |
+          sed -i -e '/batch::prepare("Ag"/s/cut: None }\]);/cut: None }], false);/' -e '/super::batch::prepare(family/s/cut: None }\]));/cut: None }], false));/' Devkit/gpui/src/desktop/text.rs
+          git diff --stat; git diff Devkit/gpui/src/desktop/text.rs | grep '^+ '
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
