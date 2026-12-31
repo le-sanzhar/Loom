@@ -20,7 +20,7 @@ jobs:
     needs: names
     name: rust ${{ matrix.os }} ${{ matrix.side }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 110
     strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, windows-2025], side: [change, before] } }
     steps:
       - uses: actions/checkout@v4
@@ -32,17 +32,39 @@ jobs:
         run: |
           sudo apt-get update -q > /dev/null
           sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config mesa-vulkan-drivers fonts-noto-cjk fonts-thai-tlwg > /dev/null
-      - name: host
+      - name: host, all tests but the one that may wait forever
         working-directory: loom/Devkit/gpui
+        env: { NAME: 'host-${{ matrix.os }}-${{ matrix.side }}' }
         run: |
-          code=0; timeout -k 20 40m cargo test --locked --lib --features capture -- hosted_page_tests::texts hosted_page_tests::editing hosted_page_tests::lists words_written_without languages_without_spaces > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
-          echo "### host, exit $code"; grep -aE '^test |^test result|^error' "$RUNNER_TEMP/raw.txt" | grep -aE 'spaces|FAILED|result|error' || true; grep -aE -A4 'panicked at' "$RUNNER_TEMP/raw.txt" | cut -c1-500 | head -40 || true
+          code=0; timeout -k 20 50m cargo test --locked --lib --features capture -- --skip the_window_opens_on_the_platform_that_was_prepared_when_the_host_attended > "$RUNNER_TEMP/raw.txt" 2>&1 || code=$?
+          bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw.txt" $code
+          grep -a 'spaces' "$RUNNER_TEMP/raw.txt" | grep -a '^test ' || true
+          for t in hosted_page_tests::editing hosted_page_tests::texts; do echo "### alone $t"; timeout -k 20 9m cargo test --locked --lib --features capture -- "$t" 2>&1 | grep -aE '^test .*FAILED|^test result' || true; done
       - name: engine
         if: ${{ !cancelled() }}
-        working-directory: loom/rust/bridge
+        env: { NAME: 'engine-${{ matrix.os }}-${{ matrix.side }}' }
         run: |
-          code=0; timeout -k 20 20m cargo test --lib selection > "$RUNNER_TEMP/raw2.txt" 2>&1 || code=$?
-          echo "### engine, exit $code"; grep -aE '^test |^test result|^error' "$RUNNER_TEMP/raw2.txt" | grep -aE 'spaces|FAILED|result|error' || true
+          code=0; for c in runtime bridge; do (cd loom/rust/$c && timeout -k 20 40m cargo test --no-fail-fast) >> "$RUNNER_TEMP/raw2.txt" 2>&1 || code=$?; done
+          bash "$GITHUB_WORKSPACE/checks/count.sh" "$NAME" "$RUNNER_TEMP/raw2.txt" $code
+          grep -a 'spaces' "$RUNNER_TEMP/raw2.txt" | grep -a '^test ' || true
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with: { name: 'names-${{ matrix.os }}-${{ matrix.side }}', path: names, if-no-files-found: ignore }
+
+  compare:
+    needs: rust
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: all, merge-multiple: true }
+      - run: |
+          cd all; for n in host-ubuntu-24.04 host-windows-2025 engine-ubuntu-24.04 engine-windows-2025; do
+          echo "### $n"; if [ -e $n-change.failed ] && [ -e $n-before.failed ]; then
+          echo "passed: change $(wc -l < $n-change.passed), before $(wc -l < $n-before.passed)"
+          echo "failed only with the change:"; comm -23 $n-change.failed $n-before.failed; echo "failed only before:"; comm -13 $n-change.failed $n-before.failed; echo "failed on both sides: $(comm -12 $n-change.failed $n-before.failed | wc -l)"
+          else echo "one side is missing"; fi; done
 
   linux:
     needs: names
@@ -53,7 +75,7 @@ jobs:
     strategy: { fail-fast: false, matrix: { side: [change, before] } }
     steps:
       - name: the libraries of the host
-        run: apt-get update -q > /dev/null; apt-get install -y git build-essential cmake python3 ffmpeg rustup curl fonts-dejavu-core fonts-noto-cjk fonts-thai-tlwg libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config > /dev/null
+        run: apt-get update -q > /dev/null; apt-get install -y git build-essential cmake python3 ffmpeg curl fonts-dejavu-core fonts-noto-cjk fonts-thai-tlwg libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config > /dev/null
       - uses: actions/checkout@v4
         with: { persist-credentials: false, path: checks }
       - uses: actions/checkout@v4
@@ -62,7 +84,8 @@ jobs:
       - name: library of the host
         working-directory: loom/Devkit/gpui
         run: |
-          rustup toolchain install 1.100.0 --profile minimal
+          curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain 1.100.0
+          export PATH="$HOME/.cargo/bin:$PATH"
           cargo rustc --release --locked --lib --features capture --crate-type cdylib -- -C "link-arg=-Wl,-soname,libloom_gpui.so"
           for v in LOOM_HOST_LIBRARY LD_LIBRARY_PATH LIBRARY_PATH; do echo "$v=$PWD/target/release" >> "$GITHUB_ENV"; done
       - name: build the tests
@@ -71,8 +94,9 @@ jobs:
       - name: double clicks and copies
         working-directory: loom/Devkit/desktop
         run: |
-          code=0; timeout -k 20 20m swift test --skip-build -debug-info-format none --filter 'CopyMenuTests|DoubleClickTests' > raw.txt 2>&1 || code=$?
+          code=0; timeout -k 20 20m swift test --skip-build -debug-info-format none --filter 'LoomDesktopTests\.(CopyMenuTests|DoubleClickTests)/' > raw.txt 2>&1 || code=$?
           echo "### app, exit $code"; grep -aE "^Test Case .*(passed|failed)|error:|Executed" raw.txt | cut -c1-300 | head -60
+          grep -aqE "^Test Case .*passed" raw.txt || tail -40 raw.txt | cut -c1-300
 
   windows:
     needs: names
@@ -105,5 +129,6 @@ jobs:
       - name: double clicks and copies
         working-directory: loom/Devkit/desktop
         run: |
-          code=0; timeout -k 20 20m bash windows/test.sh --skip-build -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter 'CopyMenuTests|DoubleClickTests' > raw.txt 2>&1 || code=$?
+          code=0; timeout -k 20 20m bash windows/test.sh --skip-build -debug-info-format none -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter 'LoomDesktopTests\.(CopyMenuTests|DoubleClickTests)/' > raw.txt 2>&1 || code=$?
           echo "### app, exit $code"; grep -aE "^Test Case .*(passed|failed)|error:|Executed" raw.txt | cut -c1-300 | head -60
+          grep -aqE "^Test Case .*passed" raw.txt || tail -40 raw.txt | cut -c1-300
