@@ -5,6 +5,7 @@ c=$(cd "$(dirname "$0")" && pwd)
 if [ "$1" = before ]; then
   git checkout "$2" -- $(git diff --name-only "$2" HEAD | grep -v -e field_speech_tests.rs -e bridge/src/text_tools.rs -e render/page_tests.rs)
   perl -pi -e 's/FieldTextRuns::with_dictionary\(text, &starts, crate::page::interaction::dictionary, /FieldTextRuns::new(text, &starts, /' rust/bridge/src/text_tools.rs
+  perl -ni -e 'print unless /laid_speech/' rust/render/page_tests.rs
 fi
 d=Devkit/desktop/Tests/LoomDesktopTests
 put() { perl -e '($f,$t,$a)=@ARGV; open F,"<",$f; local $/; $s=<F>; close F; open T,"<",$t; $n=<T>; $s=~s/^(    func \Q$a\E\()/$n$1/m or die "no place in $f"; open F,">",$f; print F $s' "$d/$1" "$2" "$3"; }
